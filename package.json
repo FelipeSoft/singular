@@ -1,0 +1,23 @@
+{
+  "name": "singular-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "infra:reset": "docker compose down -v",
+    "dev:core": "npm --prefix core run dev",
+    "dev:web": "npm --prefix web run dev",
+    "build:core": "npm --prefix core run build",
+    "build:web": "npm --prefix web run build",
+    "db:generate": "npm --prefix core run db:generate",
+    "db:migrate": "npm --prefix core run db:migrate",
+    "db:studio": "npm --prefix core run db:studio",
+    "test:core": "npm --prefix core run test",
+    "test:integration": "npm --prefix core run test:integration",
+    "typecheck:core": "npm --prefix core run typecheck",
+    "typecheck:web": "npm --prefix web run typecheck",
+    "lint:core": "npm --prefix core run lint",
+    "lint:web": "npm --prefix web run lint"
+  }
+}

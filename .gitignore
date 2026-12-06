@@ -1,0 +1,30 @@
+# Dependências
+node_modules/
+.pnpm-store/
+
+# Builds e artefatos
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Variáveis de ambiente
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Logs locais
+logs/
+*.log
+
+# Dados locais de serviços (se houver montagem local fora de volume nomeado)
+postgres-data/
+minio-data/
+
+# Sistema operacional e editores
+.DS_Store
+Thumbs.db
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json
