@@ -6,11 +6,7 @@ import { normalizeEmail } from '../../domain/email';
 import { IamDomainError } from '../../domain/iam-domain-error';
 import { User } from '../../domain/user';
 import type { UserProps } from '../../domain/user-props';
-import {
-  IdempotencyKeyConflictError,
-  type UserAuditMetadata,
-  type UserRepository,
-} from '../../domain/user-repository';
+import type { UserAuditMetadata, UserRepository } from '../../domain/user-repository';
 import { findPgUniqueViolation } from './pg-errors';
 import { IAM_CONSTRAINTS, iamAuditEvents, users, type UserRow } from './schema';
 
@@ -93,7 +89,7 @@ export class DrizzleORMUserRepository implements UserRepository {
         throw error;
       }
       if (violation.constraint === IAM_CONSTRAINTS.auditIdempotencyKey) {
-        throw new IdempotencyKeyConflictError(idempotencyKey);
+        throw IamDomainError.idempotencyKeyConflict(idempotencyKey);
       }
       throw error;
     }
@@ -139,7 +135,7 @@ export class DrizzleORMUserRepository implements UserRepository {
           existing.userId === snapshot.userId &&
           existing.eventType === auditMetadata.eventType;
         if (isReplay) return; // a operação original já foi aplicada; esta tentativa foi desfeita
-        throw new IdempotencyKeyConflictError(auditMetadata.idempotencyKey);
+        throw IamDomainError.idempotencyKeyConflict(auditMetadata.idempotencyKey);
       }
       throw error;
     }

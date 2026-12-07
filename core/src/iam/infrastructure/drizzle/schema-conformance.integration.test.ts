@@ -79,16 +79,7 @@ describe('IT-DB-03 — Conformidade do schema Drizzle com specs/02-database-sche
 
     fromSpec = await createTestDatabase({ migrate: false });
     fromMigration = await createTestDatabase({ migrate: true });
-    for (const statement of ddl) {
-      try {
-        await fromSpec.pool.query(statement);
-      } catch (err) {
-        throw new Error(
-          `Falha ao executar statement do spec:\n${statement}\n\nErro original: ${(err as Error).message}`,
-          { cause: err },
-        );
-      }
-    }
+    for (const statement of ddl) await fromSpec.pool.query(statement);
 
     specSchema = await describeSchema(fromSpec);
     migratedSchema = await describeSchema(fromMigration);

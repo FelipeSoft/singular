@@ -71,6 +71,19 @@ export class IamDomainError extends Error {
     );
   }
 
+  /**
+   * A `X-Idempotency-Key` já foi consumida por OUTRA operação (outro usuário ou outro tipo de
+   * evento). Replays legítimos não geram este erro. `422` com código próprio (decisão do Step 3).
+   */
+  static idempotencyKeyConflict(_idempotencyKey: string): IamDomainError {
+    return new IamDomainError(
+      'IAM_IDEMPOTENCY_KEY_CONFLICT',
+      'Idempotency key conflict',
+      422,
+      'The provided idempotency key was already used by a different operation.',
+    );
+  }
+
   /** Violação de validação detectada no domínio; mapeada para `400 VALIDATION_ERROR`. */
   static validation(violations: readonly ValidationViolation[]): IamDomainError {
     return new IamDomainError(

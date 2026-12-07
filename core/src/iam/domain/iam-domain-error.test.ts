@@ -8,6 +8,7 @@ describe('UT-IAM-07 — IamDomainError — derivado', () => {
     ['selfInactivationForbidden', IamDomainError.selfInactivationForbidden('u-1'), 'IAM_SELF_INACTIVATION_FORBIDDEN', 409],
     ['invalidStatusTransition', IamDomainError.invalidStatusTransition('ACTIVE', 'ACTIVE'), 'IAM_INVALID_STATUS_TRANSITION', 409],
     ['userInactive', IamDomainError.userInactive('u-1'), 'IAM_USER_INACTIVE', 409],
+    ['idempotencyKeyConflict', IamDomainError.idempotencyKeyConflict('0195a1b2-c3d4-4000-8000-000000000001'), 'IAM_IDEMPOTENCY_KEY_CONFLICT', 422],
     ['validation', IamDomainError.validation([{ field: 'email', message: 'Invalid email format' }]), 'VALIDATION_ERROR', 400],
   ])('%s expõe contexto, código e status esperados', (_name, error, code, status) => {
     expect(error).toBeInstanceOf(Error);

@@ -5,11 +5,7 @@ import { IamDomainError } from '../../domain/iam-domain-error';
 import { User } from '../../domain/user';
 import { UserRole } from '../../domain/user-role';
 import { UserStatus } from '../../domain/user-status';
-import {
-  IdempotencyKeyConflictError,
-  UserAuditEventType,
-  type UserAuditMetadata,
-} from '../../domain/user-repository';
+import { UserAuditEventType, type UserAuditMetadata } from '../../domain/user-repository';
 import { defaultInput, VALID_PASSWORD } from '../../domain/test-helpers';
 import { DrizzleORMUserRepository } from './drizzle-user-repository';
 import { iamAuditEvents, users } from './schema';
@@ -229,7 +225,7 @@ describe('Atomicidade usuário + auditoria (rollback)', () => {
     const victim = await newUser('vitima@sanquim.edu.br');
     await expect(
       repository.create(victim, takenAuditKey, createdAudit(victim, takenAuditKey)),
-    ).rejects.toBeInstanceOf(IdempotencyKeyConflictError);
+    ).rejects.toMatchObject({ code: 'IAM_IDEMPOTENCY_KEY_CONFLICT', statusCode: 422 });
 
     expect(await repository.findById(victim.userId)).toBeNull();
     expect(await countRows('users')).toBe(1);
@@ -358,7 +354,7 @@ describe('save — persistência de credenciais/status + auditoria', () => {
     expect((await auditRows()).filter((e) => e.idempotency_key === key)).toHaveLength(1);
   });
 
-  it('chave já usada por OUTRO tipo de evento ou OUTRO usuário → IdempotencyKeyConflictError e nada muda', async () => {
+  it('chave já usada por OUTRO tipo de evento ou OUTRO usuário → 422 IAM_IDEMPOTENCY_KEY_CONFLICT e nada muda', async () => {
     const { user: a } = await persist('a1@sanquim.edu.br');
     const { user: b } = await persist('b1@sanquim.edu.br');
     const key = randomUUID();
@@ -372,7 +368,7 @@ describe('save — persistência de credenciais/status + auditoria', () => {
     loadedB.inactivate();
     await expect(
       repository.save(loadedB, auditFor(loadedB, UserAuditEventType.USER_INACTIVATED, UserStatus.ACTIVE, key)),
-    ).rejects.toBeInstanceOf(IdempotencyKeyConflictError);
+    ).rejects.toMatchObject({ code: 'IAM_IDEMPOTENCY_KEY_CONFLICT', statusCode: 422 });
     expect((await repository.findById(b.userId))!.status).toBe(UserStatus.ACTIVE);
 
     // mesma chave e usuário, outro tipo de evento
@@ -381,7 +377,7 @@ describe('save — persistência de credenciais/status + auditoria', () => {
     againA.activate();
     await expect(
       repository.save(againA, auditFor(againA, UserAuditEventType.USER_ACTIVATED, UserStatus.INACTIVE, key)),
-    ).rejects.toBeInstanceOf(IdempotencyKeyConflictError);
+    ).rejects.toMatchObject({ code: 'IAM_IDEMPOTENCY_KEY_CONFLICT', statusCode: 422 });
     expect((await repository.findById(a.userId))!.status).toBe(UserStatus.INACTIVE);
     expect(await countRows('iam_audit_events')).toBe(3);
   });

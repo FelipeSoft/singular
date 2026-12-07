@@ -13,7 +13,6 @@ export {
 export type { UserDeps } from './user-deps';
 export {
   UserAuditEventType,
-  IdempotencyKeyConflictError,
   type UserAuditMetadata,
   type UserRepository,
 } from './user-repository';

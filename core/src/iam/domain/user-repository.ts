@@ -25,18 +25,6 @@ export interface UserAuditMetadata {
   details?: Record<string, unknown>;
 }
 
-/**
- * Lançado quando a mesma `X-Idempotency-Key` já foi usada por OUTRA operação
- * (outro usuário ou outro tipo de evento). Replays legítimos NÃO lançam este erro.
- * O mapeamento para HTTP é decidido no Step 4.
- */
-export class IdempotencyKeyConflictError extends Error {
-  constructor(readonly idempotencyKey: string) {
-    super('The idempotency key was already used by a different operation.');
-    this.name = 'IdempotencyKeyConflictError';
-  }
-}
-
 /** Interface do repositório (spec §4.5.11). `Promise<User null |>` da spec é lido como `User | null`. */
 export interface UserRepository {
   findById(userId: string): Promise<User | null>;
@@ -46,7 +34,8 @@ export interface UserRepository {
   /**
    * Persiste usuário + evento de auditoria atomicamente.
    * Replay da mesma chave devolve o usuário original (ADR-009); e-mail duplicado
-   * lança `IamDomainError.emailAlreadyInUse`.
+   * lança `IamDomainError.emailAlreadyInUse`; chave já usada por outra
+   * operação lança `IamDomainError.idempotencyKeyConflict` (422).
    */
   create(user: User, idempotencyKey: string, auditMetadata: UserAuditMetadata): Promise<User>;
 
