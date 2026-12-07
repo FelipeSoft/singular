@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DependencyUnavailableError } from '../../../shared/errors';
+import { DependencyBadResponseError, DependencyTimeoutError, DependencyUnavailableError } from '../../../shared/errors';
 import { createHttpHarness, PASSWORD, testConfig, TEST_SECRET, type HttpHarness } from '../../../test-support/http-harness';
 import { createTestDatabase, type TestDatabase } from '../../../test-support/test-database';
 import { TokenSignerFacade } from '../facades/token-signer-facade';
@@ -139,7 +139,7 @@ describe('POST /api/v1/auth/login (IT-FAC-19)', () => {
     expect(invalid.headers['x-correlation-id']).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it('falha inesperada do People Management → 500 genérico sem vazar a causa; indisponibilidade → 503', async () => {
+  it('falha inesperada do People Management → 500 genérico; falhas de dependência → code igual ao status (ADR-022)', async () => {
     await h.seedUser('falha@sanquim.edu.br', UserRole.TEACHER);
     h.people.failNextCallWith(new Error('SELECT * FROM secrets -- internal'));
     const failed = await h.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'falha@sanquim.edu.br', password: PASSWORD } });
@@ -149,7 +149,16 @@ describe('POST /api/v1/auth/login (IT-FAC-19)', () => {
 
     h.people.failNextCallWith(new DependencyUnavailableError('people-management'));
     const unavailable = await h.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'falha@sanquim.edu.br', password: PASSWORD } });
-    expectProblem(unavailable, 503, 'INTERNAL_SERVER_ERROR');
+    const unavailableBody = expectProblem(unavailable, 503, 'SERVICE_UNAVAILABLE');
+    expect(unavailableBody.title).toBe('Service unavailable');
+
+    h.people.failNextCallWith(new DependencyTimeoutError('people-management'));
+    const timedOut = await h.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'falha@sanquim.edu.br', password: PASSWORD } });
+    expect(expectProblem(timedOut, 504, 'GATEWAY_TIMEOUT').title).toBe('Gateway timeout');
+
+    h.people.failNextCallWith(new DependencyBadResponseError('people-management'));
+    const badGateway = await h.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'falha@sanquim.edu.br', password: PASSWORD } });
+    expect(expectProblem(badGateway, 502, 'BAD_GATEWAY').title).toBe('Bad gateway');
   });
 });
 

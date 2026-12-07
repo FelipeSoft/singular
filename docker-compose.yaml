@@ -26,6 +26,9 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-singularminio}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-singularminio123}
+      # Só a origem do frontend (mesmo valor de CORS_ORIGINS do core). O MinIO comunitário
+      # não tem CORS por bucket; a restrição a POST vale no S3 de produção (ADR-026).
+      MINIO_API_CORS_ALLOW_ORIGIN: ${MINIO_API_CORS_ALLOW_ORIGIN:-http://localhost:5173}
     ports:
       - "${MINIO_API_PORT:-9000}:9000"
       - "${MINIO_CONSOLE_PORT:-9001}:9001"

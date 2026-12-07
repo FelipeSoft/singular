@@ -1,5 +1,5 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { DependencyUnavailableError } from '../errors';
+import { DependencyBadResponseError, DependencyTimeoutError, DependencyUnavailableError } from '../errors';
 import { QUERY_DETAILS } from './pagination';
 import { HttpProblemError, isDomainProblemError, PROBLEM_CONTENT_TYPE, type ProblemDetails, type ProblemViolation } from './problem';
 
@@ -12,6 +12,28 @@ const INTERNAL: Omit<ProblemDetails, 'correlationId'> = {
   code: 'INTERNAL_SERVER_ERROR',
   status: 500,
 };
+
+/** Falhas de dependência: o `code` é sempre o nome do status HTTP (ADR-022). */
+const DEPENDENCY_PROBLEMS = {
+  BAD_GATEWAY: {
+    title: 'Bad gateway',
+    details: 'A dependency returned an invalid response while processing the request.',
+    code: 'BAD_GATEWAY',
+    status: 502,
+  },
+  SERVICE_UNAVAILABLE: {
+    title: 'Service unavailable',
+    details: 'The service is temporarily unable to process the request.',
+    code: 'SERVICE_UNAVAILABLE',
+    status: 503,
+  },
+  GATEWAY_TIMEOUT: {
+    title: 'Gateway timeout',
+    details: 'A dependency did not respond in time while processing the request.',
+    code: 'GATEWAY_TIMEOUT',
+    status: 504,
+  },
+} as const satisfies Record<string, Omit<ProblemDetails, 'correlationId'>>;
 
 interface AjvIssue {
   keyword: string;
@@ -80,10 +102,13 @@ const BODY_PARSE_CODES = new Set([
 const DEPENDENCY_PG_CODES = new Set(['57P01', '57P02', '57P03', '53300', '08000', '08001', '08003', '08004', '08006']);
 const DEPENDENCY_NET_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND']);
 
-function isDependencyFailure(error: unknown): boolean {
-  if (error instanceof DependencyUnavailableError) return true;
+function dependencyProblem(error: unknown): Omit<ProblemDetails, 'correlationId'> | null {
+  if (error instanceof DependencyTimeoutError) return DEPENDENCY_PROBLEMS.GATEWAY_TIMEOUT;
+  if (error instanceof DependencyBadResponseError) return DEPENDENCY_PROBLEMS.BAD_GATEWAY;
+  if (error instanceof DependencyUnavailableError) return DEPENDENCY_PROBLEMS.SERVICE_UNAVAILABLE;
   const code = (error as { code?: unknown; cause?: { code?: unknown } } | null)?.code ?? (error as { cause?: { code?: unknown } } | null)?.cause?.code;
-  return typeof code === 'string' && (DEPENDENCY_PG_CODES.has(code) || DEPENDENCY_NET_CODES.has(code));
+  const unavailable = typeof code === 'string' && (DEPENDENCY_PG_CODES.has(code) || DEPENDENCY_NET_CODES.has(code));
+  return unavailable ? DEPENDENCY_PROBLEMS.SERVICE_UNAVAILABLE : null;
 }
 
 /** Converte qualquer erro no corpo RFC 7807 (sem stack, SQL ou valores sensíveis). */
@@ -123,7 +148,8 @@ export function toProblem(error: unknown, correlationId: string): ProblemDetails
       validation: [{ field: 'body', message: 'Request body is empty, malformed or has an unsupported media type' }],
     };
   }
-  if (isDependencyFailure(error)) return { ...INTERNAL, status: 503, correlationId };
+  const dependency = dependencyProblem(error);
+  if (dependency) return { ...dependency, correlationId };
   return { ...INTERNAL, correlationId };
 }
 

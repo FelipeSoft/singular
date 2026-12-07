@@ -13,6 +13,10 @@ import { afterAll, describe, expect, it } from 'vitest';
  *  R3. `controllers` e `views` não importam `models/repositories` (nem a interface).
  *  R4. Um módulo só alcança outro módulo por `modules/<outro>/facades/`.
  *  R5. `shared/` não importa `modules/`.
+ *  R6. Estrutura de pastas oficial (ADR-021): só os 7 Bounded Contexts da spec em `src/modules/`, cada um
+ *      apenas com `controllers/`, `views/`, `facades/` e `models/{domain,services,repositories}/`; em `src/`,
+ *      só as entradas listadas em `ALLOWED_SRC_ENTRIES`; em `src/shared/`, só as subpastas listadas.
+ *      Para mudar a estrutura, altere primeiro o ADR-021 e o AGENTS.md no `singular-specs`, depois estas listas.
  * O verificador é testado também contra uma árvore sintética com violações plantadas.
  */
 interface Report {
@@ -39,6 +43,54 @@ function importsOf(file: string): string[] {
   for (const m of source.matchAll(/(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g)) found.add(m[1]!);
   for (const m of source.matchAll(/import\(\s*['"]([^'"]+)['"]\s*\)/g)) found.add(m[1]!);
   return [...found];
+}
+
+/** ADR-021: estrutura oficial. Alterar somente junto com o ADR-021 e o AGENTS.md. */
+const ALLOWED_MODULES = [
+  'academic-catalog',
+  'attendance-tracking',
+  'enrollments',
+  'identity-access-management',
+  'lessons',
+  'people-management',
+  'reports',
+];
+const ALLOWED_MODULE_DIRS = ['controllers', 'views', 'facades', 'models/domain', 'models/services', 'models/repositories'];
+const ALLOWED_SRC_ENTRIES = ['app.ts', 'bootstrap.ts', 'server.ts', 'modules', 'shared', 'scripts', 'test-support'];
+const ALLOWED_SHARED_DIRS = ['http', 'storage']; // storage: ObjectStorageFacade (ADR-024)
+
+/** R6: devolve cada arquivo ou pasta fora da estrutura oficial. */
+function checkLayout(src: string): string[] {
+  const violations: string[] = [];
+  const rel = (f: string) => relative(src, f).split(sep).join('/');
+  for (const entry of readdirSync(src)) {
+    if (!ALLOWED_SRC_ENTRIES.includes(entry)) violations.push(`src/${entry} (entrada não prevista em src/)`);
+  }
+  const sharedDir = join(src, 'shared');
+  if (readdirSync(src).includes('shared')) {
+    for (const entry of readdirSync(sharedDir)) {
+      if (statSync(join(sharedDir, entry)).isDirectory() && !ALLOWED_SHARED_DIRS.includes(entry)) {
+        violations.push(`shared/${entry}/ (subpasta não prevista em shared/)`);
+      }
+    }
+  }
+  const modulesDir = join(src, 'modules');
+  if (!readdirSync(src).includes('modules')) return violations;
+  for (const name of readdirSync(modulesDir)) {
+    const moduleDir = join(modulesDir, name);
+    if (!statSync(moduleDir).isDirectory()) {
+      violations.push(`modules/${name} (arquivo solto em modules/)`);
+      continue;
+    }
+    if (!ALLOWED_MODULES.includes(name)) violations.push(`modules/${name}/ (Bounded Context inexistente na spec)`);
+    for (const file of listTs(moduleDir)) {
+      const path = relative(moduleDir, file).split(sep).join('/');
+      const atRoot = !path.includes('/');
+      const allowed = atRoot ? isTestFile(file) : ALLOWED_MODULE_DIRS.some((d) => path.startsWith(`${d}/`));
+      if (!allowed) violations.push(`${rel(file)} (fora de ${ALLOWED_MODULE_DIRS.join(', ')})`);
+    }
+  }
+  return violations.sort();
 }
 
 const isTestFile = (f: string) => /\.test\.ts$/.test(f) || basename(f) === 'test-helpers.ts';
@@ -115,6 +167,39 @@ describe('Fronteiras arquiteturais — árvore real', () => {
   it('R3. controllers e views não importam models/repositories', () => expect(real.controllersViews).toEqual([]));
   it('R4. módulos só se alcançam por modules/<bc>/facades/', () => expect(real.crossModule).toEqual([]));
   it('R5. shared/ não importa modules/', () => expect(real.shared).toEqual([]));
+  it('R6. estrutura de pastas oficial (ADR-021)', () => expect(checkLayout(resolve(process.cwd(), 'src'))).toEqual([]));
+});
+
+describe('Estrutura de pastas (R6) — o verificador detecta violações plantadas', () => {
+  const root = mkdtempSync(join(tmpdir(), 'layout-'));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const put = (path: string) => {
+    const full = join(root, path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, 'export {};\n');
+  };
+  put('app.ts');
+  put('utils/helpers.ts');
+  put('shared/http/problem.ts');
+  put('shared/helpers/format.ts');
+  put('modules/enrollments/models/domain/enrollment.ts');
+  put('modules/enrollments/controllers/enrollments.controller.ts');
+  put('modules/enrollments/module.test.ts');
+  put('modules/enrollments/domain/enrollment.ts');
+  put('modules/enrollments/index.ts');
+  put('modules/enrollments/models/entities/enrollment.ts');
+  put('modules/billing/controllers/billing.controller.ts');
+
+  it('aceita a estrutura oficial e flagra pastas e módulos inventados', () => {
+    expect(checkLayout(root)).toEqual([
+      'modules/billing/ (Bounded Context inexistente na spec)',
+      'modules/enrollments/domain/enrollment.ts (fora de controllers, views, facades, models/domain, models/services, models/repositories)',
+      'modules/enrollments/index.ts (fora de controllers, views, facades, models/domain, models/services, models/repositories)',
+      'modules/enrollments/models/entities/enrollment.ts (fora de controllers, views, facades, models/domain, models/services, models/repositories)',
+      'shared/helpers/ (subpasta não prevista em shared/)',
+      'src/utils (entrada não prevista em src/)',
+    ]);
+  });
 });
 
 describe('Fronteiras arquiteturais — o verificador detecta violações plantadas', () => {
