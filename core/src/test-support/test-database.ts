@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
-import * as iamSchema from '../iam/infrastructure/drizzle/schema';
+import * as iamSchema from '../modules/identity-access-management/models/repositories/schema';
 
 export const schema = { ...iamSchema };
 
@@ -39,6 +39,8 @@ export async function createTestDatabase(options: { migrate?: boolean } = {}): P
   const url = new URL(adminUrl);
   url.pathname = `/${name}`;
   const pool = new pg.Pool({ connectionString: url.toString(), max: 10 });
+  // Clientes ociosos recebem 57P01 quando o banco efêmero é derrubado (DROP ... WITH FORCE); isso é esperado.
+  pool.on('error', () => undefined);
   const db = drizzle(pool, { schema });
 
   if (options.migrate ?? true) {

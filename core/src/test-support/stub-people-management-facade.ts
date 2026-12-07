@@ -1,7 +1,7 @@
 import type {
   MemberSummary,
   PeopleManagementMemberLookup,
-} from '../people-management/facades/member-lookup-contract';
+} from '../modules/people-management/facades/member-lookup-contract';
 
 /**
  * TODO(step5): substituir pela `PeopleManagementFacade` real quando o slice People Management existir.
