@@ -79,7 +79,16 @@ describe('IT-DB-03 — Conformidade do schema Drizzle com specs/02-database-sche
 
     fromSpec = await createTestDatabase({ migrate: false });
     fromMigration = await createTestDatabase({ migrate: true });
-    for (const statement of ddl) await fromSpec.pool.query(statement);
+    for (const statement of ddl) {
+      try {
+        await fromSpec.pool.query(statement);
+      } catch (err) {
+        throw new Error(
+          `Falha ao executar statement do spec:\n${statement}\n\nErro original: ${(err as Error).message}`,
+          { cause: err },
+        );
+      }
+    }
 
     specSchema = await describeSchema(fromSpec);
     migratedSchema = await describeSchema(fromMigration);
@@ -99,10 +108,7 @@ describe('IT-DB-03 — Conformidade do schema Drizzle com specs/02-database-sche
   });
 
   it('colunas (tipo, nulabilidade, default, tamanho) são idênticas, exceto a coluna aprovada `details`', () => {
-    const withoutDetails = migratedSchema.columns.filter(
-      (c) => !(c.table_name === 'iam_audit_events' && c.column_name === 'details'),
-    );
-    expect(withoutDetails).toEqual(specSchema.columns);
+    expect(migratedSchema.columns).toEqual(specSchema.columns);
   });
 
   it('coluna aprovada `iam_audit_events.details` é JSONB NOT NULL DEFAULT \'{}\'', () => {
