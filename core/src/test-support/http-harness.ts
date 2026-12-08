@@ -9,6 +9,7 @@ import { UserAuditEventType } from '../modules/identity-access-management/models
 import { UserStatus } from '../modules/identity-access-management/models/domain/user-status';
 import type { AppConfig } from '../shared/config';
 import { createLogger } from '../shared/logger';
+import { StubLessonsTeacherSchedule } from './stub-lessons-teacher-schedule';
 import { StubPeopleManagementFacade } from './stub-people-management-facade';
 import type { TestDatabase } from './test-database';
 
@@ -32,7 +33,9 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 
 export interface HttpHarness {
   app: FastifyInstance;
+  /** Stub de membros visto pelo IAM (ignorado com `realPeopleManagement`). */
   people: StubPeopleManagementFacade;
+  lessons: StubLessonsTeacherSchedule;
   logs: () => string;
   seedUser(email: string, role: UserRole, password?: string): Promise<{ userId: string; email: string }>;
   /** Faz login pelo endpoint real e devolve o cookie `name=value`. */
@@ -41,7 +44,16 @@ export interface HttpHarness {
   close(): Promise<void>;
 }
 
-export async function createHttpHarness(database: TestDatabase, config: AppConfig = testConfig()): Promise<HttpHarness> {
+export interface HarnessOptions {
+  /** `true` usa a `PeopleManagementFacade` real no IAM (testes do People Management); padrão: stub. */
+  realPeopleManagement?: boolean;
+}
+
+export async function createHttpHarness(
+  database: TestDatabase,
+  config: AppConfig = testConfig(),
+  options: HarnessOptions = {},
+): Promise<HttpHarness> {
   let captured = '';
   const destination = new Writable({
     write(chunk: Buffer, _encoding, callback) {
@@ -51,13 +63,21 @@ export async function createHttpHarness(database: TestDatabase, config: AppConfi
   });
   const logger = createLogger({ level: config.logLevel, destination });
   const people = new StubPeopleManagementFacade();
-  const { app } = await bootstrap({ config, db: database.db, logger, peopleManagement: people });
+  const lessons = new StubLessonsTeacherSchedule();
+  const { app } = await bootstrap({
+    config,
+    db: database.db,
+    logger,
+    lessons,
+    ...(options.realPeopleManagement ? {} : { peopleManagementOverride: people }),
+  });
   await app.ready();
   const repository = new DrizzleORMUserRepository(database.db);
 
   const harness: HttpHarness = {
     app,
     people,
+    lessons,
     logs: () => captured,
     async seedUser(email, role, password = PASSWORD) {
       const user = await User.create({ email, plainPassword: password, role });
