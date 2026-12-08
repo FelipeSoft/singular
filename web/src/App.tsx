@@ -1,122 +1,75 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { ErrorState } from './design-system/States'
+import { FullScreenSpinner } from './design-system/Spinner'
+import { AppShell } from './layout/AppShell'
+import { ALL_MENU_ITEMS } from './layout/menu'
+import { HomePage } from './pages/home/HomePage'
+import { LoginPage } from './pages/login/LoginPage'
+import { SettingsPage } from './pages/settings/SettingsPage'
+import { NotFoundPage } from './pages/system/NotFoundPage'
+import { PlaceholderPage } from './pages/system/PlaceholderPage'
+import { UsersPage } from './pages/users/UsersPage'
+import { RequireAuth, RequireRole } from './session/RequireRole'
+import { ALL_ROLES, MANAGER_ROLES } from './session/roles'
+import { useSession } from './session/session-context'
 
-function App() {
-  const [count, setCount] = useState(0)
+/** Telas já construídas; o resto do menu (spec 05 §5.2) cai no PlaceholderPage. */
+const BUILT = new Set(['/', '/usuarios'])
+
+export default function App() {
+  const { state, retry } = useSession()
+
+  // Spec 05 §4: carregamento de tela cheia até o `/auth/me` responder, sem piscar o login.
+  if (state.status === 'loading') return <FullScreenSpinner />
+  if (state.status === 'error') {
+    return (
+      <div className="flex min-h-svh items-center justify-center p-20">
+        <ErrorState message={state.error.message} correlationId={state.error.correlationId} onRetry={retry} />
+      </div>
+    )
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route
+        element={
+          <RequireAuth>
+            <AppShell />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<HomePage />} />
+        <Route
+          path="usuarios"
+          element={
+            <RequireRole roles={MANAGER_ROLES}>
+              <UsersPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="configuracoes"
+          element={
+            <RequireRole roles={ALL_ROLES}>
+              <SettingsPage />
+            </RequireRole>
+          }
+        />
+        {ALL_MENU_ITEMS.filter((item) => !BUILT.has(item.path)).map((item) => (
+          <Route
+            key={item.path}
+            path={`${item.path.slice(1)}${item.matchPrefix ? '/*' : ''}`}
+            element={
+              <RequireRole roles={item.roles}>
+                <PlaceholderPage title={item.label} />
+              </RequireRole>
+            }
+          />
+        ))}
+        <Route path="frequencia/justificativas" element={<Navigate to="/solicitacoes?tipo=justificativa" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
   )
 }
-
-export default App
