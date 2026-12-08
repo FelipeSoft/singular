@@ -5,7 +5,7 @@ import { createTestDatabase, type TestDatabase } from '../../../../test-support/
 
 /**
  * Cruza a migration gerada pelo Drizzle com o DDL de `specs/02-database-schema.md`:
- * o DDL do `02` (somente a parte IAM) é aplicado em um banco, a migration em outro,
+ * o DDL do `02` (somente as partes já implementadas: IAM e People Management) é aplicado em um banco, a migration em outro,
  * e os catálogos do PostgreSQL são comparados. As ÚNICAS diferenças permitidas são
  * os desvios aprovados: constraints nomeadas (A7) e a coluna `details` (A4).
  */
@@ -24,6 +24,12 @@ const IAM_STATEMENT_PATTERNS = [
   /^CREATE INDEX idx_users_role_status\b/i,
   /^CREATE TABLE iam_audit_events\b/i,
   /^CREATE INDEX idx_iam_audit_events_user_id\b/i,
+  /^CREATE TYPE member_status\b/i,
+  /^CREATE TYPE member_affiliation_type\b/i,
+  /^CREATE TABLE members\b/i,
+  /^CREATE INDEX idx_members_affiliation_status\b/i,
+  /^CREATE TABLE member_audit_events\b/i,
+  /^CREATE INDEX idx_member_audit_events_member_id\b/i,
 ];
 
 function extractIamDdl(markdown: string): string[] {
@@ -97,9 +103,11 @@ describe('IT-DB-03 — Conformidade do schema Drizzle com specs/02-database-sche
     await fromMigration?.dispose();
   });
 
-  it('enums user_role e user_status têm exatamente os mesmos rótulos, na mesma ordem', () => {
+  it('enums de IAM e People Management têm exatamente os mesmos rótulos, na mesma ordem', () => {
     expect(migratedSchema.enums).toEqual(specSchema.enums);
     expect(migratedSchema.enums).toEqual([
+      { typname: 'member_affiliation_type', labels: ['STUDENT', 'TEACHER', 'COORDINATOR', 'ADMINISTRATIVE_STAFF'] },
+      { typname: 'member_status', labels: ['ACTIVE', 'INACTIVE'] },
       { typname: 'user_role', labels: ['STUDENT', 'TEACHER', 'COORDINATOR', 'ADMINISTRATIVE_STAFF'] },
       { typname: 'user_status', labels: ['ACTIVE', 'INACTIVE'] },
     ]);
@@ -123,6 +131,8 @@ describe('IT-DB-03 — Conformidade do schema Drizzle com specs/02-database-sche
     expect(migratedSchema.indexes).toEqual(specSchema.indexes);
     expect(migratedSchema.indexes.map((i) => i.indexname)).toEqual([
       'idx_iam_audit_events_user_id',
+      'idx_member_audit_events_member_id',
+      'idx_members_affiliation_status',
       'idx_users_role_status',
     ]);
   });
@@ -134,6 +144,13 @@ describe('IT-DB-03 — Conformidade do schema Drizzle com specs/02-database-sche
         'uq_users_idempotency_key',
         'uq_iam_audit_events_idempotency_key',
         'fk_iam_audit_events_user_id',
+        'uq_members_user_id',
+        'uq_members_cpf',
+        'uq_members_cnpj',
+        'uq_members_email',
+        'uq_members_idempotency_key',
+        'uq_member_audit_events_idempotency_key',
+        'fk_member_audit_events_member_id',
       ]),
     );
   });
