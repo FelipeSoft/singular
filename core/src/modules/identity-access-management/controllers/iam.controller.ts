@@ -10,11 +10,12 @@ import type {
   ActivateUserUseCase,
   AuthenticateUserUseCase,
   CreateUserUseCase,
+  GetCurrentUserUseCase,
   InactivateUserUseCase,
   ListUsersUseCase,
   UpdateCredentialsUseCase,
 } from '../models/services';
-import { toCreatedUserResponse, toLoginResponse, toUserListResponse } from '../views/iam-views';
+import { toCreatedUserResponse, toCurrentUserResponse, toLoginResponse, toUserListResponse } from '../views/iam-views';
 import {
   changeStatusSchema,
   createUserSchema,
@@ -38,6 +39,7 @@ export interface IamControllerDeps {
   inactivateUser: InactivateUserUseCase;
   activateUser: ActivateUserUseCase;
   listUsers: ListUsersUseCase;
+  getCurrentUser: GetCurrentUserUseCase;
   tokenVerifier: AccessTokenVerification;
   cookie: CookieSettings;
 }
@@ -92,6 +94,21 @@ export function registerIamRoutes(app: FastifyInstance, deps: IamControllerDeps)
       return reply.status(204).send();
     },
   );
+
+  app.get('/api/v1/auth/me', { onRequest: [authenticate] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const principal = request.auth;
+    if (!principal || !isUserRole(principal.role)) throw HttpProblemError.unauthorized();
+    const out = await deps.getCurrentUser.execute({
+      actorUserId: principal.userId,
+      actorMemberId: principal.memberId,
+      actorRole: principal.role,
+      tokenExpiresAt: principal.expiresAt,
+      correlationId: request.id,
+    });
+    // Conta apagada com token ainda válido: mesmo 401 genérico de cookie inválido (spec 01 §4.5.20).
+    if (!out) throw HttpProblemError.unauthorized();
+    return reply.status(200).header('cache-control', 'no-store').send(toCurrentUserResponse(out));
+  });
 
   app.get(
     '/api/v1/users',

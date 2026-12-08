@@ -4,7 +4,7 @@ import { StubPeopleManagementFacade } from './stub-people-management-facade';
 
 const correlationId = randomUUID();
 const userId = randomUUID();
-const member = { memberId: randomUUID(), userId, status: 'ACTIVE', role: 'TEACHER' } as const;
+const member = { memberId: randomUUID(), userId, fullName: 'Prof. Teste', status: 'ACTIVE', role: 'TEACHER' } as const;
 
 describe('StubPeopleManagementFacade (stub ESTRITO de findMemberByUserId — TODO(step5): trocar pela Facade real)', () => {
   it('devolve o membro semeado para o userId e null para quem não tem vínculo (sem aceitar tudo)', async () => {

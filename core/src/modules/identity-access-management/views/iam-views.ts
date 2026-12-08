@@ -2,6 +2,7 @@ import type { PaginatedResponse } from '../../../shared/http/pagination';
 import type {
   AuthenticateUserOutput,
   CreateUserOutput,
+  GetCurrentUserOutput,
   ListedUser,
   ListUsersOutput,
 } from '../models/services';
@@ -11,6 +12,17 @@ export interface LoginResponse {
   expiresIn: number;
   user: { userId: string; memberId: string | null; email: string; role: string };
 }
+
+/** `GET /api/v1/auth/me` (spec 03, IAM §7). */
+export interface CurrentUserResponse {
+  expiresAt: string;
+  user: { userId: string; memberId: string | null; fullName: string | null; email: string; role: string };
+}
+
+export const toCurrentUserResponse = (out: GetCurrentUserOutput): CurrentUserResponse => ({
+  expiresAt: out.expiresAt.toISOString(),
+  user: { userId: out.userId, memberId: out.memberId, fullName: out.fullName, email: out.email, role: out.role },
+});
 
 export interface UserResponse {
   userId: string;

@@ -12,6 +12,7 @@ import {
   ActivateUserService,
   AuthenticateUserService,
   CreateUserService,
+  GetCurrentUserService,
   InactivateUserService,
   ListUsersService,
   UpdateCredentialsService,
@@ -60,6 +61,7 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
   const inactivateUser = new InactivateUserService(userRepository);
   const activateUser = new ActivateUserService(userRepository);
   const listUsers = new ListUsersService(userRepository);
+  const getCurrentUser = new GetCurrentUserService(userRepository, deps.peopleManagement);
   const iamFacade = new IamFacade(userRepository, updateCredentials, inactivateUser, activateUser);
 
   const app = await buildApp({
@@ -75,6 +77,7 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
       inactivateUser,
       activateUser,
       listUsers,
+      getCurrentUser,
       tokenVerifier,
       cookie: config.cookie,
     },

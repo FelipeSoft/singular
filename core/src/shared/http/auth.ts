@@ -6,6 +6,8 @@ export interface AuthenticatedPrincipal {
   userId: string;
   memberId: string | null;
   role: string;
+  /** Claim `exp` do token (usado por `GET /api/v1/auth/me`). */
+  expiresAt: Date;
 }
 
 /** Contrato do verificador de token (implementado pelo IAM: `AccessTokenVerifier`). */
@@ -29,8 +31,8 @@ export function createAuthenticator(verifier: AccessTokenVerification, cookieNam
     const token = request.cookies?.[cookieName];
     if (!token) throw HttpProblemError.unauthorized();
     try {
-      const { userId, memberId, role } = await verifier.verify(token);
-      request.auth = { userId, memberId, role };
+      const { userId, memberId, role, expiresAt } = await verifier.verify(token);
+      request.auth = { userId, memberId, role, expiresAt };
     } catch {
       throw HttpProblemError.unauthorized();
     }
