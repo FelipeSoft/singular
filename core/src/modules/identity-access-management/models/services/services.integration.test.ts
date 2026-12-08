@@ -133,7 +133,7 @@ describe('CreateUserService', () => {
 describe('AuthenticateUserService', () => {
   it('login válido emite JWT e inclui memberId quando há vínculo', async () => {
     const user = await seed('login@sanquim.edu.br');
-    people.seedMember({ memberId: randomUUID(), userId: user.userId, status: 'ACTIVE', role: 'TEACHER' });
+    people.seedMember({ memberId: randomUUID(), userId: user.userId, fullName: 'Prof. Teste', status: 'ACTIVE', role: 'TEACHER' });
     const out = await authenticate.execute({ email: 'LOGIN@sanquim.edu.br', plainPassword: VALID_PASSWORD, correlationId: randomUUID() });
     expect(out).toMatchObject({ userId: user.userId, role: 'TEACHER', email: 'login@sanquim.edu.br', expiresInSeconds: 28800 });
     expect(out.memberId).not.toBeNull();

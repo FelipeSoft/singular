@@ -45,7 +45,7 @@ describe('POST /api/v1/auth/login (IT-FAC-19)', () => {
   it('200: define cookie HttpOnly, devolve usuário e nunca o token no corpo', async () => {
     const user = await h.seedUser('secretaria@sanquim.edu.br', UserRole.ADMINISTRATIVE_STAFF);
     const memberId = randomUUID();
-    h.people.seedMember({ memberId, userId: user.userId, status: 'ACTIVE', role: 'ADMINISTRATIVE_STAFF' });
+    h.people.seedMember({ memberId, userId: user.userId, fullName: 'Maria Souza', status: 'ACTIVE', role: 'ADMINISTRATIVE_STAFF' });
     const response = await h.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'Secretaria@sanquim.edu.br', password: PASSWORD } });
 
     expect(response.statusCode).toBe(200);
@@ -165,6 +165,7 @@ describe('POST /api/v1/auth/login (IT-FAC-19)', () => {
 describe('Autenticação por cookie (IT-SEC-01) e sessão sem banco (A5)', () => {
   const protectedRequests = [
     { method: 'POST', url: '/api/v1/auth/logout', payload: undefined },
+    { method: 'GET', url: '/api/v1/auth/me', payload: undefined },
     { method: 'POST', url: '/api/v1/users', payload: { email: 'a@b.co', plainPassword: PASSWORD, role: 'TEACHER' } },
     { method: 'PATCH', url: `/api/v1/users/${randomUUID()}/credentials`, payload: { newPassword: PASSWORD } },
     { method: 'PATCH', url: `/api/v1/users/${randomUUID()}/inactivate`, payload: undefined },
@@ -224,6 +225,56 @@ describe('Autenticação por cookie (IT-SEC-01) e sessão sem banco (A5)', () =>
     const health = await h.app.inject({ method: 'GET', url: '/health' });
     expect(health.statusCode).toBe(200);
     expect(json(health)).toEqual({ status: 'ok' });
+  });
+});
+
+describe('GET /api/v1/auth/me (IT-IAM-02, ADR-028)', () => {
+  const tokenExp = (cookie: string) => {
+    const payload = cookie.split('=')[1]!.split('.')[1]!;
+    return (JSON.parse(Buffer.from(payload, 'base64url').toString()) as { exp: number }).exp;
+  };
+
+  it('200 com o usuário do login, fullName do membro vinculado e expiresAt igual ao exp do token', async () => {
+    const user = await h.seedUser('secretaria@sanquim.edu.br', UserRole.ADMINISTRATIVE_STAFF);
+    const memberId = randomUUID();
+    h.people.seedMember({ memberId, userId: user.userId, fullName: 'Maria Souza', status: 'ACTIVE', role: 'ADMINISTRATIVE_STAFF' });
+    const cookie = await h.login(user.email);
+    const auditBefore = await count('iam_audit_events');
+
+    const response = await h.call({ method: 'GET', url: '/api/v1/auth/me', cookie });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(json(response)).toEqual({
+      expiresAt: new Date(tokenExp(cookie) * 1000).toISOString(),
+      user: { userId: user.userId, memberId, fullName: 'Maria Souza', email: 'secretaria@sanquim.edu.br', role: 'ADMINISTRATIVE_STAFF' },
+    });
+    expect(response.body).not.toMatch(/eyJ|passwordHash|\$argon2/);
+    expect(await count('iam_audit_events')).toBe(auditBefore);
+  });
+
+  it('conta sem membro vinculado: memberId e fullName null', async () => {
+    const { cookie, userId } = await asRole(UserRole.TEACHER);
+    const response = await h.call({ method: 'GET', url: '/api/v1/auth/me', cookie });
+    expect(json(response)['user']).toEqual({ userId, memberId: null, fullName: null, email: 'teacher@sanquim.edu.br', role: 'TEACHER' });
+  });
+
+  it('conta apagada com token ainda válido → 401 UNAUTHORIZED', async () => {
+    const { cookie, userId } = await asRole(UserRole.STUDENT);
+    await database.pool.query('TRUNCATE iam_audit_events, users');
+    expectProblem(await h.call({ method: 'GET', url: '/api/v1/auth/me', cookie }), 401, 'UNAUTHORIZED');
+  });
+
+  it('conta INACTIVE continua 200 até o token expirar (ADR-012) e e-mail novo aparece na resposta seguinte', async () => {
+    const coord = await asRole(UserRole.COORDINATOR);
+    const teacher = await asRole(UserRole.TEACHER);
+    const changed = await h.call({ method: 'PATCH', url: `/api/v1/users/${teacher.userId}/credentials`, cookie: coord.cookie, payload: { email: 'novo@sanquim.edu.br' } });
+    expect(changed.statusCode).toBe(204);
+    expect((await h.call({ method: 'PATCH', url: `/api/v1/users/${teacher.userId}/inactivate`, cookie: coord.cookie })).statusCode).toBe(204);
+
+    const response = await h.call({ method: 'GET', url: '/api/v1/auth/me', cookie: teacher.cookie });
+    expect(response.statusCode).toBe(200);
+    expect((json(response)['user'] as { email: string }).email).toBe('novo@sanquim.edu.br');
   });
 });
 
