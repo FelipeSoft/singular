@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { bootstrap } from './bootstrap';
+import type { LessonsTeacherScheduleLookup } from './modules/lessons/facades/teacher-schedule-contract';
 import type { PeopleManagementMemberLookup } from './modules/people-management/facades/member-lookup-contract';
 import { loadConfig } from './shared/config';
 import { createLogger } from './shared/logger';
@@ -12,6 +13,18 @@ import { createLogger } from './shared/logger';
  */
 const unlinkedMembers: PeopleManagementMemberLookup = { findMemberByUserId: async () => null };
 
+/**
+ * TODO(lessons): trocar pela `LessonsFacade` real (ADR-023). Responde como a Facade responderia hoje:
+ * sem o BC Lessons não existe aula agendada, então nenhum professor fica bloqueado na inativação.
+ */
+const noScheduledLessons: LessonsTeacherScheduleLookup = {
+  hasScheduledLessonsForTeacher: async () => ({
+    hasBlockingScheduledLessons: false,
+    scheduledLessonCount: 0,
+    scheduledLessonIds: [],
+  }),
+};
+
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const logger = createLogger({ level: config.logLevel });
@@ -19,7 +32,7 @@ async function main(): Promise<void> {
   pool.on('error', (error) => logger.error({ err: error }, 'idle database client error'));
   const db = drizzle(pool);
 
-  const { app } = await bootstrap({ config, db, logger, peopleManagement: unlinkedMembers });
+  const { app } = await bootstrap({ config, db, logger, peopleManagement: unlinkedMembers, lessons: noScheduledLessons });
 
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, 'shutting down');

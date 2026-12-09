@@ -17,6 +17,7 @@ import {
   ListUsersService,
   UpdateCredentialsService,
 } from './modules/identity-access-management/models/services';
+import type { LessonsTeacherScheduleLookup } from './modules/lessons/facades/teacher-schedule-contract';
 import type { PeopleManagementMemberLookup } from './modules/people-management/facades/member-lookup-contract';
 import type { AppConfig } from './shared/config';
 import type { DrizzleDatabase } from './shared/drizzle-transaction';
@@ -27,6 +28,8 @@ export interface BootstrapDependencies {
   logger: Logger;
   /** Facade de People Management (stub tipado até o Step 5 do slice IAM). */
   peopleManagement: PeopleManagementMemberLookup;
+  /** Facade de Lessons (stub que responde como a real até o BC Lessons existir, ADR-023/ADR-033). */
+  lessons: LessonsTeacherScheduleLookup;
 }
 
 export interface Application {
@@ -58,7 +61,7 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
   const createUser = new CreateUserService(userRepository, iamQueryFacade);
   const authenticateUser = new AuthenticateUserService(userRepository, deps.peopleManagement, tokenSigner);
   const updateCredentials = new UpdateCredentialsService(userRepository, iamQueryFacade);
-  const inactivateUser = new InactivateUserService(userRepository);
+  const inactivateUser = new InactivateUserService(userRepository, deps.peopleManagement, deps.lessons);
   const activateUser = new ActivateUserService(userRepository);
   const listUsers = new ListUsersService(userRepository);
   const getCurrentUser = new GetCurrentUserService(userRepository, deps.peopleManagement);
