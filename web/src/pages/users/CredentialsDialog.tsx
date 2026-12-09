@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { ApiError } from '../../api/client'
-import type { MemberListItem } from '../../api/people'
-import { passwordSchema, updateCredentials, type UpdateCredentialsInput } from '../../api/users'
+import { passwordSchema, updateCredentials, type UpdateCredentialsInput, type User } from '../../api/users'
 import { useIdempotencyKey } from '../../api/useIdempotencyKey'
 import { Button } from '../../design-system/Button'
 import { Dialog } from '../../design-system/Dialog'
@@ -20,7 +19,7 @@ const schema = z
   .refine((v) => v.password === '' || v.password === v.confirm, { path: ['confirm'], message: 'As senhas não conferem.' })
 
 /** "Redefinir credenciais" de outra conta (`PATCH /api/v1/users/:userId/credentials`, sem senha atual). */
-export function CredentialsDialog({ member, userId, onClose, onDone }: { member: MemberListItem; userId: string; onClose(): void; onDone(): void }) {
+export function CredentialsDialog({ account, onClose, onDone }: { account: User; onClose(): void; onDone(): void }) {
   const idempotency = useIdempotencyKey()
   const [values, setValues] = useState({ email: '', password: '', confirm: '' })
   const [errors, setErrors] = useState<FieldErrors>({})
@@ -32,6 +31,7 @@ export function CredentialsDialog({ member, userId, onClose, onDone }: { member:
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setFailure(null)
+    const userId = account.userId
     const parsed = schema.safeParse(values)
     if (!parsed.success) {
       setErrors(zodFieldErrors(parsed.error))
@@ -66,7 +66,7 @@ export function CredentialsDialog({ member, userId, onClose, onDone }: { member:
       title="Redefinir credenciais"
       description={
         <>
-          Conta de <strong className="text-text">{member.fullName}</strong>. Preencha só o que vai mudar; vale a partir do próximo login.
+          Conta de <strong className="text-text">{account.email}</strong>. Preencha só o que vai mudar; vale a partir do próximo login.
         </>
       }
     >

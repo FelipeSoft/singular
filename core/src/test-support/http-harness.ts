@@ -33,7 +33,6 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 
 export interface HttpHarness {
   app: FastifyInstance;
-  /** Stub de membros visto pelo IAM (ignorado com `realPeopleManagement`). */
   people: StubPeopleManagementFacade;
   lessons: StubLessonsTeacherSchedule;
   logs: () => string;
@@ -44,16 +43,7 @@ export interface HttpHarness {
   close(): Promise<void>;
 }
 
-export interface HarnessOptions {
-  /** `true` usa a `PeopleManagementFacade` real no IAM (testes do People Management); padrão: stub. */
-  realPeopleManagement?: boolean;
-}
-
-export async function createHttpHarness(
-  database: TestDatabase,
-  config: AppConfig = testConfig(),
-  options: HarnessOptions = {},
-): Promise<HttpHarness> {
+export async function createHttpHarness(database: TestDatabase, config: AppConfig = testConfig()): Promise<HttpHarness> {
   let captured = '';
   const destination = new Writable({
     write(chunk: Buffer, _encoding, callback) {
@@ -64,13 +54,7 @@ export async function createHttpHarness(
   const logger = createLogger({ level: config.logLevel, destination });
   const people = new StubPeopleManagementFacade();
   const lessons = new StubLessonsTeacherSchedule();
-  const { app } = await bootstrap({
-    config,
-    db: database.db,
-    logger,
-    lessons,
-    ...(options.realPeopleManagement ? {} : { peopleManagementOverride: people }),
-  });
+  const { app } = await bootstrap({ config, db: database.db, logger, peopleManagement: people, lessons });
   await app.ready();
   const repository = new DrizzleORMUserRepository(database.db);
 

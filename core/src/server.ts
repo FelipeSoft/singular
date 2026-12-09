@@ -3,12 +3,19 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { bootstrap } from './bootstrap';
 import type { LessonsTeacherScheduleLookup } from './modules/lessons/facades/teacher-schedule-contract';
+import type { PeopleManagementMemberLookup } from './modules/people-management/facades/member-lookup-contract';
 import { loadConfig } from './shared/config';
 import { createLogger } from './shared/logger';
 
 /**
- * TODO(lessons): trocar pela `LessonsFacade` real (ADR-023). Enquanto o BC Lessons não existe não há
- * aula agendada, então inativar professor nunca é bloqueado por aulas futuras.
+ * TODO(step5): trocar pela `PeopleManagementFacade` real. Até lá nenhum usuário tem membro vinculado,
+ * então o JWT sai com `memberId = null` (comportamento já previsto na spec).
+ */
+const unlinkedMembers: PeopleManagementMemberLookup = { findMemberByUserId: async () => null };
+
+/**
+ * TODO(lessons): trocar pela `LessonsFacade` real (ADR-023). Responde como a Facade responderia hoje:
+ * sem o BC Lessons não existe aula agendada, então nenhum professor fica bloqueado na inativação.
  */
 const noScheduledLessons: LessonsTeacherScheduleLookup = {
   hasScheduledLessonsForTeacher: async () => ({
@@ -25,7 +32,7 @@ async function main(): Promise<void> {
   pool.on('error', (error) => logger.error({ err: error }, 'idle database client error'));
   const db = drizzle(pool);
 
-  const { app } = await bootstrap({ config, db, logger, lessons: noScheduledLessons });
+  const { app } = await bootstrap({ config, db, logger, peopleManagement: unlinkedMembers, lessons: noScheduledLessons });
 
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, 'shutting down');

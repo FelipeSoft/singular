@@ -25,7 +25,14 @@ export interface ChangeUserStatusOutput {
 export async function changeUserStatus(
   userRepository: UserRepository,
   input: ChangeUserStatusInput,
-  target: { status: UserStatus; eventType: UserAuditEventType; apply: (user: User) => void; guardSelf: boolean },
+  target: {
+    status: UserStatus;
+    eventType: UserAuditEventType;
+    apply: (user: User) => void;
+    guardSelf: boolean;
+    /** Regra extra antes da transição (ex.: aulas futuras do professor). Não roda em replay. */
+    beforeApply?: (user: User) => Promise<void>;
+  },
 ): Promise<ChangeUserStatusOutput> {
   // Perfis sem poder de gestão recebem 403 antes de qualquer consulta (não revela existência).
   UserAccessPolicy.assertCanChangeStatus(input.actorRole, UserRole.STUDENT);
@@ -47,6 +54,8 @@ export async function changeUserStatus(
   if (target.guardSelf && input.actorUserId === user.userId && user.status === UserStatus.ACTIVE) {
     throw IamDomainError.selfInactivationForbidden(user.userId);
   }
+
+  if (target.beforeApply && user.status !== target.status) await target.beforeApply(user);
 
   const previousStatus = user.status;
   target.apply(user); // lança IAM_INVALID_STATUS_TRANSITION se já estiver no estado alvo

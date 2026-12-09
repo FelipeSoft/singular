@@ -5,10 +5,10 @@ import type {
 } from '../modules/lessons/facades/teacher-schedule-contract';
 
 /**
- * TODO(lessons): substituir pela `LessonsFacade` real quando o slice Lessons existir (ADR-023).
+ * TODO(lessons): substituir pela `LessonsFacade` real quando o BC Lessons existir (ADR-023).
  *
  * Stub ESTRITO (regra 1.2.2 de `04`): valida a entrada como a Facade real faria, só devolve aulas
- * semeadas, registra chamadas e permite injetar falha. Professor sem aulas semeadas não tem bloqueio.
+ * semeadas, devolve cópias, registra chamadas e permite injetar falha. Sem aulas semeadas, não há bloqueio.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

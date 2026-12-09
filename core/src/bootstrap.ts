@@ -19,18 +19,6 @@ import {
 } from './modules/identity-access-management/models/services';
 import type { LessonsTeacherScheduleLookup } from './modules/lessons/facades/teacher-schedule-contract';
 import type { PeopleManagementMemberLookup } from './modules/people-management/facades/member-lookup-contract';
-import { PeopleManagementFacade } from './modules/people-management/facades/people-management-facade';
-import { PeopleQueryFacade } from './modules/people-management/facades/people-query-facade';
-import { MemberStatus } from './modules/people-management/models/domain/member-status';
-import { DrizzleORMMemberRepository } from './modules/people-management/models/repositories/drizzle-member-repository';
-import {
-  ChangeMemberStatusService,
-  GetMemberService,
-  LinkUserToMemberService,
-  ListMembersService,
-  RegisterMemberService,
-  UpdateMemberDetailsService,
-} from './modules/people-management/models/services';
 import type { AppConfig } from './shared/config';
 import type { DrizzleDatabase } from './shared/drizzle-transaction';
 
@@ -38,20 +26,16 @@ export interface BootstrapDependencies {
   config: AppConfig;
   db: DrizzleDatabase;
   logger: Logger;
-  /** Costura com o Lessons (ADR-023): stub em `server.ts` até o slice Lessons existir. */
+  /** Facade de People Management (stub tipado até o Step 5 do slice IAM). */
+  peopleManagement: PeopleManagementMemberLookup;
+  /** Facade de Lessons (stub que responde como a real até o BC Lessons existir, ADR-023/ADR-033). */
   lessons: LessonsTeacherScheduleLookup;
-  /**
-   * Só para testes HTTP do IAM: substitui a `PeopleManagementFacade` real que o IAM usa no login e no
-   * `/auth/me`. Em produção fica vazio e o IAM consulta os membros de verdade.
-   */
-  peopleManagementOverride?: PeopleManagementMemberLookup;
 }
 
 export interface Application {
   app: FastifyInstance;
-  /** Facade pública do IAM, injetada no People Management (spec §4.5.15). */
+  /** Facade pública do IAM, a ser injetada no People Management (spec §4.5.15). */
   iamFacade: IamFacade;
-  peopleManagementFacade: PeopleManagementFacade;
 }
 
 /**
@@ -72,32 +56,16 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
   const tokenVerifier = new AccessTokenVerifier(tokenConfig);
 
   const userRepository = new DrizzleORMUserRepository(db);
-  const memberRepository = new DrizzleORMMemberRepository(db);
-  const peopleManagementFacade = new PeopleManagementFacade(memberRepository);
-  const memberLookup = deps.peopleManagementOverride ?? peopleManagementFacade;
   const iamQueryFacade = new IamQueryFacade(userRepository);
 
   const createUser = new CreateUserService(userRepository, iamQueryFacade);
-  const authenticateUser = new AuthenticateUserService(userRepository, memberLookup, tokenSigner);
+  const authenticateUser = new AuthenticateUserService(userRepository, deps.peopleManagement, tokenSigner);
   const updateCredentials = new UpdateCredentialsService(userRepository, iamQueryFacade);
-  const inactivateUser = new InactivateUserService(userRepository);
+  const inactivateUser = new InactivateUserService(userRepository, deps.peopleManagement, deps.lessons);
   const activateUser = new ActivateUserService(userRepository);
   const listUsers = new ListUsersService(userRepository);
-  const getCurrentUser = new GetCurrentUserService(userRepository, memberLookup);
+  const getCurrentUser = new GetCurrentUserService(userRepository, deps.peopleManagement);
   const iamFacade = new IamFacade(userRepository, updateCredentials, inactivateUser, activateUser);
-
-  const peopleQueryFacade = new PeopleQueryFacade(memberRepository);
-  const people = {
-    registerMember: new RegisterMemberService(memberRepository, peopleQueryFacade, iamFacade),
-    linkUserToMember: new LinkUserToMemberService(memberRepository, iamFacade),
-    updateMemberDetails: new UpdateMemberDetailsService(memberRepository, peopleQueryFacade, iamFacade),
-    inactivateMember: new ChangeMemberStatusService(memberRepository, iamFacade, deps.lessons, MemberStatus.INACTIVE),
-    reactivateMember: new ChangeMemberStatusService(memberRepository, iamFacade, deps.lessons, MemberStatus.ACTIVE),
-    getMember: new GetMemberService(memberRepository),
-    listMembers: new ListMembersService(memberRepository),
-    tokenVerifier,
-    cookieName: config.cookie.name,
-  };
 
   const app = await buildApp({
     logger: deps.logger,
@@ -116,7 +84,6 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
       tokenVerifier,
       cookie: config.cookie,
     },
-    people,
   });
-  return { app, iamFacade, peopleManagementFacade };
+  return { app, iamFacade };
 }

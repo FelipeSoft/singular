@@ -3,14 +3,12 @@ import cors from '@fastify/cors';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { registerIamRoutes, type IamControllerDeps } from './modules/identity-access-management/controllers/iam.controller';
-import { registerPeopleRoutes, type PeopleControllerDeps } from './modules/people-management/controllers/people.controller';
 import { resolveCorrelationId, runWithCorrelationId, CORRELATION_HEADER } from './shared/correlation';
 import { installProblemHandlers } from './shared/http/error-handler';
 
 export interface AppOptions {
   logger: Logger;
   iam: IamControllerDeps;
-  people: PeopleControllerDeps;
   corsOrigins?: string[];
   /** Verifica dependências críticas para `GET /health` (ex.: `SELECT 1`). Rejeita se indisponível. */
   healthCheck?: () => Promise<void>;
@@ -52,6 +50,5 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   registerIamRoutes(app, options.iam);
-  registerPeopleRoutes(app, options.people);
   return app;
 }

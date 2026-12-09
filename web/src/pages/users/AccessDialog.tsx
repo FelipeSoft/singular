@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { ApiError } from '../../api/client'
-import type { MemberListItem } from '../../api/people'
-import { activateUser, inactivateUser } from '../../api/users'
+import { activateUser, inactivateUser, type User } from '../../api/users'
 import { useIdempotencyKey } from '../../api/useIdempotencyKey'
 import { Button } from '../../design-system/Button'
 import { Dialog } from '../../design-system/Dialog'
@@ -13,22 +12,21 @@ export type AccessAction = 'inactivate' | 'activate'
 const TEXT: Record<AccessAction, { title: string; body: string; confirm: string; done: string }> = {
   inactivate: {
     title: 'Revogar acesso',
-    body: 'A pessoa deixa de conseguir entrar no próximo login. O cadastro dela continua ativo.',
+    body: 'A conta deixa de conseguir entrar a partir do próximo login.',
     confirm: 'Revogar acesso',
     done: 'Acesso revogado.',
   },
   activate: {
     title: 'Reabilitar acesso',
-    body: 'A pessoa volta a conseguir entrar com a senha atual da conta.',
+    body: 'A conta volta a conseguir entrar com a senha atual.',
     confirm: 'Reabilitar acesso',
     done: 'Acesso reabilitado.',
   },
 }
 
 /** Revogar ou reabilitar só o acesso (`PATCH /api/v1/users/:userId/inactivate|activate`), com confirmação. */
-export function AccessDialog({ member, userId, action, onClose, onDone }: {
-  member: MemberListItem
-  userId: string
+export function AccessDialog({ account, action, onClose, onDone }: {
+  account: User
   action: AccessAction
   onClose(): void
   onDone(message: string): void
@@ -39,6 +37,7 @@ export function AccessDialog({ member, userId, action, onClose, onDone }: {
   const text = TEXT[action]
 
   const confirm = async () => {
+    const userId = account.userId
     setBusy(true)
     setFailure(null)
     try {
@@ -60,7 +59,7 @@ export function AccessDialog({ member, userId, action, onClose, onDone }: {
       title={text.title}
       description={
         <>
-          Conta de <strong className="text-text">{member.fullName}</strong>. {text.body}
+          Conta de <strong className="text-text">{account.email}</strong>. {text.body}
         </>
       }
       footer={

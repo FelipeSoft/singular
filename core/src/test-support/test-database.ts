@@ -3,9 +3,8 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import * as iamSchema from '../modules/identity-access-management/models/repositories/schema';
-import * as peopleSchema from '../modules/people-management/models/repositories/schema';
 
-export const schema = { ...iamSchema, ...peopleSchema };
+export const schema = { ...iamSchema };
 
 export interface TestDatabase {
   name: string;
