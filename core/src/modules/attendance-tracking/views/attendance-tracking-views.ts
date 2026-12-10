@@ -1,12 +1,12 @@
-import { AbsenceJustificationProps } from '../domain/absence-justification.js';
+import { AbsenceJustificationProps } from '../models/domain/absence-justification.js';
 import {
   AbsenceJustificationListItem,
   ListAbsenceJustificationsOutput,
-} from '../services/list-absence-justifications.service.js';
+} from '../models/services/list-absence-justifications.service.js';
 import {
   GetStudentAttendanceSummaryOutput,
   StudentAttendanceSummaryItem,
-} from '../services/get-student-attendance-summary.service.js';
+} from '../models/services/get-student-attendance-summary.service.js';
 
 export function presentCreatedAbsenceJustification(justification: AbsenceJustificationProps) {
   return {

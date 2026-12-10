@@ -32,7 +32,11 @@ export function LoginPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  if (state.status === 'authenticated' && !submitting) return <Navigate to={from ?? '/'} replace />
+  const targetPath = from && from !== '/login' ? from : '/'
+
+  if (state.status === 'authenticated') {
+    return <Navigate to={targetPath} replace />
+  }
 
   const expired = (state.status === 'anonymous' && state.reason === 'expired') || reason === 'expired'
 
@@ -48,14 +52,15 @@ export function LoginPage() {
     setSubmitting(true)
     try {
       await signIn(parsed.data.email, parsed.data.password)
-      navigate(from && from !== '/login' ? from : '/', { replace: true })
+      navigate(targetPath, { replace: true })
     } catch (error) {
-      setSubmitting(false)
       if (error instanceof ApiError && error.code === 'VALIDATION_ERROR') {
         setFieldErrors(apiFieldErrors(error, { email: 'Informe um e-mail válido.', password: 'Informe a senha.' }))
       }
       setFormError(errorMessage(error))
       if (error instanceof ApiError && error.code === 'INVALID_CREDENTIALS') setPassword('')
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -68,7 +73,11 @@ export function LoginPage() {
           <p className="text-body text-text-muted">Use o e-mail e a senha da sua conta.</p>
         </div>
 
-        {expired && !formError && <InfoBox tone="warning" role="status" title="Sua sessão terminou">Entre de novo para continuar de onde parou.</InfoBox>}
+        {expired && !formError && (
+          <InfoBox tone="warning" role="status" title="Sua sessão terminou">
+            Entre de novo para continuar de onde parou.
+          </InfoBox>
+        )}
         {formError && (
           <InfoBox tone="danger" role="alert">
             {formError}
