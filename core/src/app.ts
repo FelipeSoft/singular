@@ -1,16 +1,31 @@
-import cookie from '@fastify/cookie';
-import cors from '@fastify/cors';
-import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
-import type { Logger } from 'pino';
-import { registerIamRoutes, type IamControllerDeps } from './modules/identity-access-management/controllers/iam.controller';
-import { registerPeopleManagementRoutes, type PeopleManagementControllerDeps } from './modules/people-management/controllers/people-management.controller';
-import { resolveCorrelationId, runWithCorrelationId, CORRELATION_HEADER } from './shared/correlation';
-import { installProblemHandlers } from './shared/http/error-handler';
+import cookie from "@fastify/cookie";
+import cors from "@fastify/cors";
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
+import type { Logger } from "pino";
+import {
+  registerEnrollmentsRoutes,
+  type EnrollmentsControllerDeps,
+} from "./modules/enrollments/controllers/enrollments.controller";
+import {
+  registerIamRoutes,
+  type IamControllerDeps,
+} from "./modules/identity-access-management/controllers/iam.controller";
+import {
+  registerPeopleManagementRoutes,
+  type PeopleManagementControllerDeps,
+} from "./modules/people-management/controllers/people-management.controller";
+import {
+  resolveCorrelationId,
+  runWithCorrelationId,
+  CORRELATION_HEADER,
+} from "./shared/correlation";
+import { installProblemHandlers } from "./shared/http/error-handler";
 
 export interface AppOptions {
   logger: Logger;
   iam: IamControllerDeps;
   people: PeopleManagementControllerDeps;
+  enrollments?: EnrollmentsControllerDeps;
   corsOrigins?: string[];
   /** Verifica dependências críticas para `GET /health` (ex.: `SELECT 1`). Rejeita se indisponível. */
   healthCheck?: () => Promise<void>;
@@ -20,38 +35,60 @@ export interface AppOptions {
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     loggerInstance: options.logger as FastifyBaseLogger,
-    genReqId: (request) => resolveCorrelationId(request.headers[CORRELATION_HEADER]),
+    genReqId: (request) =>
+      resolveCorrelationId(request.headers[CORRELATION_HEADER]),
     bodyLimit: 64 * 1024,
-    ajv: { customOptions: { allErrors: true, removeAdditional: false, coerceTypes: false, useDefaults: false } },
+    ajv: {
+      customOptions: {
+        allErrors: true,
+        removeAdditional: false,
+        coerceTypes: false,
+        useDefaults: false,
+      },
+    },
   });
 
-  app.addHook('onRequest', (request, reply, done) => {
+  app.addHook("onRequest", (request, reply, done) => {
     reply.header(CORRELATION_HEADER, request.id);
     runWithCorrelationId(request.id, done);
   });
 
   // Log de depuração do que chegou. Só aparece em LOG_LEVEL=debug; a redaction do Pino mascara segredos (LGPD).
-  app.addHook('preHandler', async (request) => {
-    request.log.debug({ incoming: { method: request.method, url: request.url, headers: request.headers }, body: request.body }, 'request received');
+  app.addHook("preHandler", async (request) => {
+    request.log.debug(
+      {
+        incoming: {
+          method: request.method,
+          url: request.url,
+          headers: request.headers,
+        },
+        body: request.body,
+      },
+      "request received",
+    );
   });
 
   await app.register(cookie);
   await app.register(cors, {
-    origin: options.corsOrigins && options.corsOrigins.length > 0 ? options.corsOrigins : false,
+    origin:
+      options.corsOrigins && options.corsOrigins.length > 0
+        ? options.corsOrigins
+        : false,
     credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-Idempotency-Key', 'X-Correlation-Id'],
-    exposedHeaders: ['X-Correlation-Id'],
+    methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "X-Idempotency-Key", "X-Correlation-Id"],
+    exposedHeaders: ["X-Correlation-Id"],
   });
 
   installProblemHandlers(app);
 
-  app.get('/health', async (_request, reply) => {
+  app.get("/health", async (_request, reply) => {
     if (options.healthCheck) await options.healthCheck();
-    return reply.status(200).send({ status: 'ok' });
+    return reply.status(200).send({ status: "ok" });
   });
 
   registerIamRoutes(app, options.iam);
   registerPeopleManagementRoutes(app, options.people);
+  if (options.enrollments) registerEnrollmentsRoutes(app, options.enrollments);
   return app;
 }

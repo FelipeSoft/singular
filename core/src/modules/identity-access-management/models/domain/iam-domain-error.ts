@@ -71,6 +71,19 @@ export class IamDomainError extends Error {
     );
   }
 
+  /**
+   * Conta de professor com aulas `SCHEDULED` futuras sem substituto (consulta à `LessonsFacade`, ADR-033).
+   * Mesma regra de `MEMBER_BLOCKING_FUTURE_LESSONS`, aplicada ao revogar só o acesso.
+   */
+  static blockingFutureLessons(_userId: string): IamDomainError {
+    return new IamDomainError(
+      'IAM_USER_BLOCKING_FUTURE_LESSONS',
+      'Blocking future lessons',
+      422,
+      'The teacher has future SCHEDULED lessons without a replacement assigned.',
+    );
+  }
+
   /** Adição decidida na revisão do slice (B3): credenciais de conta INACTIVE não podem ser alteradas. */
   static userInactive(_userId: string): IamDomainError {
     return new IamDomainError(

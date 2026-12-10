@@ -19,6 +19,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   IAM_IDEMPOTENCY_KEY_CONFLICT: 'Esta ação já foi enviada com outros dados. Feche e tente de novo.',
   IAM_INVALID_STATUS_TRANSITION: 'A conta já está nesse estado.',
   IAM_SELF_INACTIVATION_FORBIDDEN: 'Você não pode revogar o próprio acesso.',
+  IAM_USER_BLOCKING_FUTURE_LESSONS: 'O professor tem aulas futuras agendadas. Remaneje as aulas antes de revogar o acesso.',
   IAM_USER_INACTIVE: 'A conta está inativa. Reabilite o acesso antes de alterar as credenciais.',
   IAM_USER_NOT_FOUND: 'A conta não foi encontrada.',
 

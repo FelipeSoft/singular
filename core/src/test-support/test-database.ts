@@ -5,7 +5,13 @@ import pg from 'pg';
 import * as iamSchema from '../modules/identity-access-management/models/repositories/schema';
 import * as peopleSchema from '../modules/people-management/models/repositories/schema';
 
+<<<<<<< HEAD
 export const schema = { ...iamSchema, ...peopleSchema };
+=======
+import * as enrollmentsSchema from '../modules/enrollments/models/repositories/schema';
+
+export const schema = { ...iamSchema, ...enrollmentsSchema };
+>>>>>>> 6209c5ea817e9173429e5289248717233c88e784
 
 export interface TestDatabase {
   name: string;

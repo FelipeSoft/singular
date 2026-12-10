@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { StubLessonsTeacherSchedule } from '../../../../test-support/stub-lessons-teacher-schedule';
 import { StubPeopleManagementFacade } from '../../../../test-support/stub-people-management-facade';
 import { createTestDatabase, type TestDatabase } from '../../../../test-support/test-database';
 import { runInTransaction } from '../../../../shared/drizzle-transaction';
@@ -25,6 +26,7 @@ let updateCredentials: UpdateCredentialsService;
 let inactivate: InactivateUserService;
 let activate: ActivateUserService;
 let people: StubPeopleManagementFacade;
+let lessons: StubLessonsTeacherSchedule;
 
 const SECRET = 'a-very-long-test-secret-with-32-bytes-min!!';
 
@@ -34,9 +36,10 @@ beforeAll(async () => {
   const query = new IamQueryFacade(repository);
   create = new CreateUserService(repository, query);
   updateCredentials = new UpdateCredentialsService(repository, query);
-  inactivate = new InactivateUserService(repository);
-  activate = new ActivateUserService(repository);
   people = new StubPeopleManagementFacade();
+  lessons = new StubLessonsTeacherSchedule();
+  inactivate = new InactivateUserService(repository, people, lessons);
+  activate = new ActivateUserService(repository);
   authenticate = new AuthenticateUserService(
     repository,
     people,
@@ -310,6 +313,42 @@ describe('InactivateUserService / ActivateUserService', () => {
     expect(second).toEqual(first);
     expect(await auditCount()).toBe(before);
     await expectDomain(activate.execute({ ...input }), 'IAM_IDEMPOTENCY_KEY_CONFLICT', 422);
+  });
+
+  it('IT-FAC-05 (IAM): professor com aulas SCHEDULED futuras → 422 IAM_USER_BLOCKING_FUTURE_LESSONS, sem auditoria', async () => {
+    const u = await seed('aulas@sanquim.edu.br');
+    const memberId = randomUUID();
+    people.seedMember({ memberId, userId: u.userId, fullName: 'Prof. Aulas', status: 'ACTIVE', role: 'TEACHER' });
+    lessons.seedScheduledLessons(memberId, [randomUUID(), randomUUID()]);
+    const before = await auditCount();
+    const input = { targetUserId: u.userId, ...actor, ...ctx() };
+    await expectDomain(inactivate.execute(input), 'IAM_USER_BLOCKING_FUTURE_LESSONS', 422);
+    expect(await auditCount()).toBe(before);
+    expect(lessons.calls.at(-1)).toMatchObject({ memberId, correlationId: input.correlationId });
+    expect((await repository.findById(u.userId))?.status).toBe(UserStatus.ACTIVE);
+  });
+
+  it('professor sem aulas futuras, ou sem membro vinculado, é inativado; outros perfis não consultam Lessons', async () => {
+    const linked = await seed('livre@sanquim.edu.br');
+    const memberId = randomUUID();
+    people.seedMember({ memberId, userId: linked.userId, fullName: 'Prof. Livre', status: 'ACTIVE', role: 'TEACHER' });
+    await expect(inactivate.execute({ targetUserId: linked.userId, ...actor, ...ctx() })).resolves.toMatchObject({ status: 'INACTIVE' });
+    expect(lessons.calls.at(-1)?.memberId).toBe(memberId);
+
+    const calls = lessons.calls.length;
+    const unlinked = await seed('semmembro@sanquim.edu.br');
+    await expect(inactivate.execute({ targetUserId: unlinked.userId, ...actor, ...ctx() })).resolves.toBeDefined();
+    const student = await seed('aluno@sanquim.edu.br', UserRole.STUDENT);
+    await expect(inactivate.execute({ targetUserId: student.userId, ...actor, ...ctx() })).resolves.toBeDefined();
+    expect(lessons.calls.length).toBe(calls);
+  });
+
+  it('falha da Facade de Lessons propaga e não inativa a conta', async () => {
+    const u = await seed('falha@sanquim.edu.br');
+    people.seedMember({ memberId: randomUUID(), userId: u.userId, fullName: 'Prof. Falha', status: 'ACTIVE', role: 'TEACHER' });
+    lessons.failNextCallWith(new Error('lessons unavailable'));
+    await expect(inactivate.execute({ targetUserId: u.userId, ...actor, ...ctx() })).rejects.toThrow('lessons unavailable');
+    expect((await repository.findById(u.userId))?.status).toBe(UserStatus.ACTIVE);
   });
 
   it('inativações concorrentes com a mesma chave aplicam o efeito uma vez', async () => {
