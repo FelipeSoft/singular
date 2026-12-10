@@ -1,11 +1,12 @@
 import 'dotenv/config';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { bootstrap } from './bootstrap';
+import { bootstrap, type EnrollmentDependencies } from './bootstrap';
 import type { LessonsTeacherScheduleLookup } from './modules/lessons/facades/teacher-schedule-contract';
 import type { PeopleManagementMemberLookup } from './modules/people-management/facades/member-lookup-contract';
 import { loadConfig } from './shared/config';
 import { createLogger } from './shared/logger';
+import { DependencyUnavailableError } from './shared/errors';
 
 /**
  * TODO(step5): trocar pela `PeopleManagementFacade` real. Até lá nenhum usuário tem membro vinculado,
@@ -25,6 +26,36 @@ const noScheduledLessons: LessonsTeacherScheduleLookup = {
   }),
 };
 
+function unavailable(dependency: string): () => Promise<never> {
+  return async () => { throw new DependencyUnavailableError(dependency); };
+}
+
+const noAcademicCatalog = unavailable('Academic Catalog');
+const noAttendanceTracking = unavailable('Attendance Tracking');
+const noEnrollmentLessons = unavailable('Lessons');
+const noEnrollmentPeople = unavailable('People Management');
+
+// TODO(step5): inject the real providers here once their enrollment contracts are implemented.
+const enrollmentDependencies: EnrollmentDependencies = {
+  academicCatalog: {
+    validateEnrollmentSelection: noAcademicCatalog,
+    getClassroomSeatState: noAcademicCatalog,
+    reserveClassroomSeat: noAcademicCatalog,
+    releaseClassroomSeat: noAcademicCatalog,
+    getTermMinimumRequirements: noAcademicCatalog,
+  },
+  attendanceTracking: {
+    evaluateEnrollmentAttendanceClosure: noAttendanceTracking,
+    synchronizeEnrollmentSubjects: noAttendanceTracking,
+  },
+  lessons: { hasScheduledLessonsForEnrollment: noEnrollmentLessons },
+  peopleManagement: {
+    getMemberContacts: noEnrollmentPeople,
+    validateMemberForEnrollment: noEnrollmentPeople,
+    validateStudentMembership: noEnrollmentPeople,
+  },
+};
+
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const logger = createLogger({ level: config.logLevel });
@@ -32,7 +63,9 @@ async function main(): Promise<void> {
   pool.on('error', (error) => logger.error({ err: error }, 'idle database client error'));
   const db = drizzle(pool);
 
-  const { app } = await bootstrap({ config, db, logger, peopleManagement: unlinkedMembers, lessons: noScheduledLessons });
+  const { app } = await bootstrap({
+    config, db, logger, peopleManagement: unlinkedMembers, lessons: noScheduledLessons, enrollments: enrollmentDependencies,
+  });
 
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, 'shutting down');

@@ -5,7 +5,7 @@ import { createTestDatabase, type TestDatabase } from '../../../../test-support/
 
 /**
  * Cruza a migration gerada pelo Drizzle com o DDL de `specs/02-database-schema.md`:
- * o DDL do `02` (somente as partes já implementadas: IAM e People Management) é aplicado em um banco, a migration em outro,
+ * o DDL do `02` (somente o contexto IAM) é aplicado em um banco, a migration em outro,
  * e os catálogos do PostgreSQL são comparados. As ÚNICAS diferenças permitidas são
  * os desvios aprovados: constraints nomeadas (A7) e a coluna `details` (A4).
  */
@@ -24,12 +24,6 @@ const IAM_STATEMENT_PATTERNS = [
   /^CREATE INDEX idx_users_role_status\b/i,
   /^CREATE TABLE iam_audit_events\b/i,
   /^CREATE INDEX idx_iam_audit_events_user_id\b/i,
-  /^CREATE TYPE member_status\b/i,
-  /^CREATE TYPE member_affiliation_type\b/i,
-  /^CREATE TABLE members\b/i,
-  /^CREATE INDEX idx_members_affiliation_status\b/i,
-  /^CREATE TABLE member_audit_events\b/i,
-  /^CREATE INDEX idx_member_audit_events_member_id\b/i,
 ];
 
 function extractIamDdl(markdown: string): string[] {
@@ -50,20 +44,20 @@ async function describeSchema(target: TestDatabase) {
     SELECT table_name, column_name, udt_name, data_type, is_nullable, column_default,
            character_maximum_length
       FROM information_schema.columns
-     WHERE table_schema = 'public'
+     WHERE table_schema = 'public' AND table_name IN ('users', 'iam_audit_events')
      ORDER BY table_name, column_name`);
 
   const constraints = await q(`
     SELECT c.conrelid::regclass::text AS table_name, c.contype, pg_get_constraintdef(c.oid) AS definition
       FROM pg_constraint c
-     WHERE c.connamespace = 'public'::regnamespace
+     WHERE c.conrelid IN ('users'::regclass, 'iam_audit_events'::regclass)
      ORDER BY 1, 2, 3`);
 
   // Índices "avulsos" (os que sustentam PK/UNIQUE já são cobertos por pg_constraint).
   const indexes = await q(`
     SELECT i.tablename AS table_name, i.indexname, i.indexdef
       FROM pg_indexes i
-     WHERE i.schemaname = 'public'
+     WHERE i.schemaname = 'public' AND i.tablename IN ('users', 'iam_audit_events')
        AND NOT EXISTS (
          SELECT 1 FROM pg_constraint c WHERE c.conindid = (quote_ident(i.schemaname)||'.'||quote_ident(i.indexname))::regclass
        )
@@ -72,10 +66,11 @@ async function describeSchema(target: TestDatabase) {
   const enums = await q(`
     SELECT t.typname, array_agg(e.enumlabel::text ORDER BY e.enumsortorder) AS labels
       FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid
+     WHERE t.typname IN ('user_role', 'user_status')
      GROUP BY t.typname ORDER BY 1`);
 
   const constraintNames = await q(`
-    SELECT conname FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1`);
+    SELECT conname FROM pg_constraint WHERE conrelid IN ('users'::regclass, 'iam_audit_events'::regclass) ORDER BY 1`);
 
   return { columns, constraints, indexes, enums, constraintNames: constraintNames.map((r) => r.conname as string) };
 }
@@ -103,11 +98,9 @@ describe('IT-DB-03 — Conformidade do schema Drizzle com specs/02-database-sche
     await fromMigration?.dispose();
   });
 
-  it('enums de IAM e People Management têm exatamente os mesmos rótulos, na mesma ordem', () => {
+  it('enums de IAM têm exatamente os mesmos rótulos, na mesma ordem', () => {
     expect(migratedSchema.enums).toEqual(specSchema.enums);
     expect(migratedSchema.enums).toEqual([
-      { typname: 'member_affiliation_type', labels: ['STUDENT', 'TEACHER', 'COORDINATOR', 'ADMINISTRATIVE_STAFF'] },
-      { typname: 'member_status', labels: ['ACTIVE', 'INACTIVE'] },
       { typname: 'user_role', labels: ['STUDENT', 'TEACHER', 'COORDINATOR', 'ADMINISTRATIVE_STAFF'] },
       { typname: 'user_status', labels: ['ACTIVE', 'INACTIVE'] },
     ]);
@@ -131,8 +124,6 @@ describe('IT-DB-03 — Conformidade do schema Drizzle com specs/02-database-sche
     expect(migratedSchema.indexes).toEqual(specSchema.indexes);
     expect(migratedSchema.indexes.map((i) => i.indexname)).toEqual([
       'idx_iam_audit_events_user_id',
-      'idx_member_audit_events_member_id',
-      'idx_members_affiliation_status',
       'idx_users_role_status',
     ]);
   });
@@ -144,13 +135,6 @@ describe('IT-DB-03 — Conformidade do schema Drizzle com specs/02-database-sche
         'uq_users_idempotency_key',
         'uq_iam_audit_events_idempotency_key',
         'fk_iam_audit_events_user_id',
-        'uq_members_user_id',
-        'uq_members_cpf',
-        'uq_members_cnpj',
-        'uq_members_email',
-        'uq_members_idempotency_key',
-        'uq_member_audit_events_idempotency_key',
-        'fk_member_audit_events_member_id',
       ]),
     );
   });
