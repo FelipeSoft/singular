@@ -2,6 +2,10 @@ import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
+import {
+  createAttendanceTrackingController,
+  type AttendanceTrackingControllerDeps,
+} from './modules/attendance-tracking/controllers/attendance-tracking.controller';
 import { registerIamRoutes, type IamControllerDeps } from './modules/identity-access-management/controllers/iam.controller';
 import { resolveCorrelationId, runWithCorrelationId, CORRELATION_HEADER } from './shared/correlation';
 import { installProblemHandlers } from './shared/http/error-handler';
@@ -9,6 +13,7 @@ import { installProblemHandlers } from './shared/http/error-handler';
 export interface AppOptions {
   logger: Logger;
   iam: IamControllerDeps;
+  attendanceTracking: AttendanceTrackingControllerDeps;
   corsOrigins?: string[];
   /** Verifica dependências críticas para `GET /health` (ex.: `SELECT 1`). Rejeita se indisponível. */
   healthCheck?: () => Promise<void>;
@@ -50,5 +55,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   registerIamRoutes(app, options.iam);
+  await app.register(createAttendanceTrackingController(options.attendanceTracking));
+
   return app;
 }

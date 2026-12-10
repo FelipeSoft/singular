@@ -3,10 +3,12 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import * as iamSchema from '../modules/identity-access-management/models/repositories/schema';
+import * as attendanceTrackingSchema from '../modules/attendance-tracking/models/repositories/schema.js';
 
 export const schema = { ...iamSchema };
 
 export interface TestDatabase {
+  [x: string]: any;
   name: string;
   pool: pg.Pool;
   db: NodePgDatabase<typeof schema>;
