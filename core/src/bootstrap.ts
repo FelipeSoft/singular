@@ -20,19 +20,34 @@ import {
 import type { PeopleManagementMemberLookup } from './modules/people-management/facades/member-lookup-contract';
 import type { AppConfig } from './shared/config';
 import type { DrizzleDatabase } from './shared/drizzle-transaction';
+import { DrizzleORMMemberRepository } from './modules/people-management/models/repositories/drizzle-member-repository';
+import { PeopleQueryFacade } from './modules/people-management/facades/people-query-facade';
+import { PeopleManagementFacade } from './modules/people-management/facades/people-management-facade';
+import {
+  GetMemberService,
+  InactivateMemberService,
+  LinkUserToMemberService,
+  ListMembersService,
+  ReactivateMemberService,
+  RegisterMemberService,
+  UpdateMemberDetailsService,
+} from './modules/people-management/models/services';
+import type { LessonsPeopleContract } from './modules/lessons/facades/lessons-contract';
 
 export interface BootstrapDependencies {
   config: AppConfig;
   db: DrizzleDatabase;
   logger: Logger;
   /** Facade de People Management (stub tipado até o Step 5 do slice IAM). */
-  peopleManagement: PeopleManagementMemberLookup;
+  peopleManagement?: PeopleManagementMemberLookup;
+  lessonsPeople?: LessonsPeopleContract;
 }
 
 export interface Application {
   app: FastifyInstance;
   /** Facade pública do IAM, a ser injetada no People Management (spec §4.5.15). */
   iamFacade: IamFacade;
+  peopleManagementFacade: PeopleManagementFacade;
 }
 
 /**
@@ -56,13 +71,31 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
   const iamQueryFacade = new IamQueryFacade(userRepository);
 
   const createUser = new CreateUserService(userRepository, iamQueryFacade);
-  const authenticateUser = new AuthenticateUserService(userRepository, deps.peopleManagement, tokenSigner);
   const updateCredentials = new UpdateCredentialsService(userRepository, iamQueryFacade);
   const inactivateUser = new InactivateUserService(userRepository);
   const activateUser = new ActivateUserService(userRepository);
   const listUsers = new ListUsersService(userRepository);
-  const getCurrentUser = new GetCurrentUserService(userRepository, deps.peopleManagement);
   const iamFacade = new IamFacade(userRepository, updateCredentials, inactivateUser, activateUser);
+
+  const memberRepository = new DrizzleORMMemberRepository(db);
+  const peopleQueryFacade = new PeopleQueryFacade(memberRepository);
+  const peopleManagementFacade = new PeopleManagementFacade(memberRepository);
+  const peopleManagementLookup = deps.peopleManagement ?? peopleManagementFacade;
+
+  const authenticateUser = new AuthenticateUserService(userRepository, peopleManagementLookup, tokenSigner);
+  const getCurrentUser = new GetCurrentUserService(userRepository, peopleManagementLookup);
+
+  const lessonsPeople: LessonsPeopleContract = deps.lessonsPeople ?? {
+    hasScheduledLessonsForTeacher: async () => ({ hasBlockingLessons: false, lessonIds: [] }),
+  };
+
+  const registerMember = new RegisterMemberService(memberRepository, peopleQueryFacade, iamFacade);
+  const linkUserToMember = new LinkUserToMemberService(memberRepository, iamFacade);
+  const updateMemberDetails = new UpdateMemberDetailsService(memberRepository, peopleQueryFacade, iamFacade);
+  const inactivateMember = new InactivateMemberService(memberRepository, iamFacade, lessonsPeople);
+  const reactivateMember = new ReactivateMemberService(memberRepository, iamFacade);
+  const getMember = new GetMemberService(peopleQueryFacade);
+  const listMembers = new ListMembersService(memberRepository);
 
   const app = await buildApp({
     logger: deps.logger,
@@ -81,6 +114,17 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
       tokenVerifier,
       cookie: config.cookie,
     },
+    people: {
+      registerMember,
+      linkUserToMember,
+      updateMemberDetails,
+      inactivateMember,
+      reactivateMember,
+      getMember,
+      listMembers,
+      tokenVerifier,
+      cookieName: config.cookie.name,
+    },
   });
-  return { app, iamFacade };
+  return { app, iamFacade, peopleManagementFacade };
 }

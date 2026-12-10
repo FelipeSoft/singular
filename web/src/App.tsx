@@ -5,6 +5,7 @@ import { AppShell } from './layout/AppShell'
 import { ALL_MENU_ITEMS } from './layout/menu'
 import { HomePage } from './pages/home/HomePage'
 import { LoginPage } from './pages/login/LoginPage'
+import { PeoplePage } from './pages/people/PeoplePage'
 import { SettingsPage } from './pages/settings/SettingsPage'
 import { NotFoundPage } from './pages/system/NotFoundPage'
 import { PlaceholderPage } from './pages/system/PlaceholderPage'
@@ -14,7 +15,7 @@ import { ALL_ROLES, MANAGER_ROLES } from './session/roles'
 import { useSession } from './session/session-context'
 
 /** Telas já construídas; o resto do menu (spec 05 §5.2) cai no PlaceholderPage. */
-const BUILT = new Set(['/', '/usuarios'])
+const BUILT = new Set(['/', '/pessoas', '/usuarios'])
 
 export default function App() {
   const { state, retry } = useSession()
@@ -40,6 +41,14 @@ export default function App() {
         }
       >
         <Route index element={<HomePage />} />
+        <Route
+          path="pessoas"
+          element={
+            <RequireRole roles={MANAGER_ROLES}>
+              <PeoplePage />
+            </RequireRole>
+          }
+        />
         <Route
           path="usuarios"
           element={

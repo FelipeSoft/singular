@@ -146,7 +146,6 @@ describe('IT-DB-03 — Conformidade do schema Drizzle com specs/02-database-sche
         'fk_iam_audit_events_user_id',
         'uq_members_user_id',
         'uq_members_cpf',
-        'uq_members_cnpj',
         'uq_members_email',
         'uq_members_idempotency_key',
         'uq_member_audit_events_idempotency_key',

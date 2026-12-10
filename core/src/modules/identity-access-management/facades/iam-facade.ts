@@ -4,6 +4,7 @@ import { IamDomainError } from '../models/domain/iam-domain-error';
 import { isUserRole, type UserRole } from '../models/domain/user-role';
 import { UserStatus } from '../models/domain/user-status';
 import type { UserRepository } from '../models/repositories/user-repository';
+import type { IamMemberContract } from './iam-contract';
 
 /**
  * DTOs da spec §4.5.15, com as adições aprovadas: `idempotencyKey` (A3, repassada pelo chamador a partir
@@ -70,7 +71,7 @@ const withTransaction = (transaction: TransactionContext | undefined) =>
   transaction === undefined ? {} : { transaction };
 
 /** Facade pública do IAM, consumida pelo People Management (spec §4.5.15). */
-export class IamFacade {
+export class IamFacade implements IamMemberContract {
   constructor(
     private readonly userRepository: UserRepository,
     private readonly updateCredentialsService: UpdateCredentialsUseCase,

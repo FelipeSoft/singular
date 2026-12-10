@@ -17,6 +17,7 @@ export class StubPeopleManagementFacade implements PeopleManagementMemberLookup 
   private nextFailure: Error | null = null;
 
   seedMember(member: MemberSummary): this {
+    if (member.userId === null) throw new Error('A member lookup seed requires a linked userId');
     const key = member.userId.toLowerCase();
     if (this.membersByUserId.has(key)) {
       throw new Error(`A member is already linked to userId ${member.userId}`);
