@@ -2,13 +2,21 @@ import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import { registerIamRoutes, type IamControllerDeps } from './modules/identity-access-management/controllers/iam.controller';
+import {
+  registerAcademicCatalogRoutes,
+  type AcademicCatalogControllerDeps,
+} from './modules/academic-catalog/controllers/academic-catalog.controller';
+import {
+  registerIamRoutes,
+  type IamControllerDeps,
+} from './modules/identity-access-management/controllers/iam.controller';
 import { resolveCorrelationId, runWithCorrelationId, CORRELATION_HEADER } from './shared/correlation';
 import { installProblemHandlers } from './shared/http/error-handler';
 
 export interface AppOptions {
   logger: Logger;
   iam: IamControllerDeps;
+  academicCatalog?: AcademicCatalogControllerDeps;
   corsOrigins?: string[];
   /** Verifica dependências críticas para `GET /health` (ex.: `SELECT 1`). Rejeita se indisponível. */
   healthCheck?: () => Promise<void>;
@@ -50,5 +58,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   registerIamRoutes(app, options.iam);
+  if (options.academicCatalog) {
+    registerAcademicCatalogRoutes(app, options.academicCatalog);
+  }
   return app;
 }

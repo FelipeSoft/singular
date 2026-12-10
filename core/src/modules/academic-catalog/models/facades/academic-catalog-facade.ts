@@ -1,0 +1,380 @@
+import type { TransactionContext } from '../../../shared/transaction-context';
+import {
+  ClassroomGroup,
+  doScheduleSlotsOverlap,
+  type ClassroomGroupProps,
+  type ClassroomGroupStatus,
+} from '../models/domain/classroom-group';
+import type { CourseRepository } from '../models/repositories/course-repository';
+import type { ClassroomGroupRepository } from '../models/repositories/classroom-group-repository';
+import type { SubjectRepository } from '../models/repositories/subject-repository';
+import type {
+  AcademicCatalogContract,
+  AttendanceMinimumThresholdOutput,
+  GetAttendanceMinimumThresholdInput,
+  GetClassroomOccupancyForReportInput,
+  GetClassroomOccupancyForReportOutput,
+  GetTermMinimumRequirementsInput,
+  ReleaseClassroomSeatInput,
+  ReleaseClassroomSeatOutput,
+  ReserveClassroomSeatInput,
+  ReserveClassroomSeatOutput,
+  TermMinimumRequirementsOutput,
+  ValidateClassroomAndSubjectForLessonInput,
+  ValidateClassroomAndSubjectForLessonOutput,
+  ValidateEnrollmentSelectionInput,
+  ValidateEnrollmentSelectionOutput,
+  ValidateTeacherScopeInput,
+  ValidateTeacherScopeOutput,
+} from './academic-catalog-contract';
+
+const DEFAULT_MIN_ATTENDANCE_PERCENTAGE = 75;
+
+function withTransaction(transaction: TransactionContext | undefined) {
+  return transaction === undefined ? {} : { transaction };
+}
+
+/**
+ * Facade pública do contexto Academic Catalog (spec §4.6.30, ADR-023).
+ */
+export class AcademicCatalogFacade implements AcademicCatalogContract {
+  constructor(
+    private readonly courseRepository: CourseRepository,
+    private readonly subjectRepository: SubjectRepository,
+    private readonly classroomGroupRepository: ClassroomGroupRepository,
+  ) {}
+
+  async validateEnrollmentSelection(
+    input: ValidateEnrollmentSelectionInput,
+  ): Promise<ValidateEnrollmentSelectionOutput> {
+    const reasons: string[] = [];
+
+    const [course, group] = await Promise.all([
+      this.courseRepository.findById(input.courseId),
+      this.classroomGroupRepository.findById(input.classroomGroupId),
+    ]);
+
+    if (!course) {
+      reasons.push(`Course ${input.courseId} not found`);
+    } else if (course.status !== 'ACTIVE') {
+      reasons.push(`Course ${input.courseId} is not ACTIVE`);
+    }
+
+    let availableSeats = 0;
+    let classroomVersion = 0;
+
+    if (!group) {
+      reasons.push(`Classroom group ${input.classroomGroupId} not found`);
+    } else {
+      availableSeats = group.availableSeats;
+      classroomVersion = group.version;
+
+      if (group.courseId !== input.courseId) {
+        reasons.push(`Classroom group ${input.classroomGroupId} does not belong to course ${input.courseId}`);
+      }
+      if (group.status !== 'OPEN') {
+        reasons.push(`Classroom group ${input.classroomGroupId} is not OPEN (status: ${group.status})`);
+      }
+      if (group.availableSeats < input.subjectIds.length || group.availableSeats <= 0) {
+        reasons.push(`Classroom group ${input.classroomGroupId} has insufficient available seats`);
+      }
+    }
+
+    const offeredBySubjectId = new Map(
+      (group?.offerings ?? []).map((offering) => [offering.subjectId, offering]),
+    );
+    const completedSet = new Set(input.completedSubjectIds ?? []);
+    const courseSubjectsById = new Map(
+      (course?.subjects ?? []).map((subject) => [subject.subjectId, subject]),
+    );
+
+    const selectedSlots: string[] = [];
+    for (const existingSubjectId of input.existingSubjectIds ?? []) {
+      const existingOffering = offeredBySubjectId.get(existingSubjectId);
+      if (existingOffering) {
+        selectedSlots.push(existingOffering.scheduleSlot);
+      }
+    }
+
+    for (const subjectId of input.subjectIds) {
+      const offering = offeredBySubjectId.get(subjectId);
+      if (!offering) {
+        reasons.push(`Subject ${subjectId} is not offered in classroom group ${input.classroomGroupId}`);
+        continue;
+      }
+
+      const subject = courseSubjectsById.get(subjectId);
+      const prerequisites = subject?.prerequisiteSubjectIds ?? [];
+      for (const prereqId of prerequisites) {
+        if (!completedSet.has(prereqId)) {
+          reasons.push(`Prerequisite ${prereqId} not completed for subject ${subjectId}`);
+        }
+      }
+
+      for (const occupiedSlot of selectedSlots) {
+        if (doScheduleSlotsOverlap(occupiedSlot, offering.scheduleSlot)) {
+          reasons.push(
+            `Schedule conflict detected for subject ${subjectId} on slot ${offering.scheduleSlot}`,
+          );
+          break;
+        }
+      }
+      selectedSlots.push(offering.scheduleSlot);
+    }
+
+    return {
+      isValid: reasons.length === 0,
+      availableSeats,
+      classroomVersion,
+      reasons,
+    };
+  }
+
+  async reserveClassroomSeat(
+    input: ReserveClassroomSeatInput,
+  ): Promise<ReserveClassroomSeatOutput> {
+    const repo = input.transaction
+      ? this.classroomGroupRepository.withTransaction(input.transaction)
+      : this.classroomGroupRepository;
+
+    const group = await repo.findById(input.classroomGroupId);
+    if (!group) {
+      throw new Error(`Classroom group ${input.classroomGroupId} not found`);
+    }
+
+    const allowedStatuses = input.allowInProgress ? new Set(['OPEN', 'IN_PROGRESS']) : new Set(['OPEN']);
+    if (!allowedStatuses.has(group.status)) {
+      throw new Error(
+        `Classroom group ${input.classroomGroupId} is in status ${group.status} and cannot reserve seat`,
+      );
+    }
+
+    group.reserveSeat();
+    const saved = await repo.saveWithOptimisticLock(group, input.expectedVersion, {
+      aggregateType: 'CLASSROOM_GROUP',
+      aggregateId: group.classroomGroupId,
+      eventType: 'ClassroomSeatReserved',
+      actorId: input.enrollmentId,
+      correlationId: input.correlationId,
+      idempotencyKey: input.idempotencyKey,
+      details: {
+        enrollmentId: input.enrollmentId,
+        enrolledCount: savedEnrolledCount(saved),
+      },
+    });
+
+    return {
+      classroomGroupId: saved.classroomGroupId,
+      enrolledCount: saved.enrolledCount,
+      availableSeats: saved.availableSeats,
+      classroomVersion: saved.version,
+    };
+  }
+
+  async releaseClassroomSeat(
+    input: ReleaseClassroomSeatInput,
+  ): Promise<ReleaseClassroomSeatOutput> {
+    const repo = input.transaction
+      ? this.classroomGroupRepository.withTransaction(input.transaction)
+      : this.classroomGroupRepository;
+
+    const group = await repo.findById(input.classroomGroupId);
+    if (!group) {
+      throw new Error(`Classroom group ${input.classroomGroupId} not found`);
+    }
+
+    group.releaseSeat();
+    const expectedVersion = input.expectedVersion ?? group.version - 1;
+    const saved = await repo.saveWithOptimisticLock(group, expectedVersion, {
+      aggregateType: 'CLASSROOM_GROUP',
+      aggregateId: group.classroomGroupId,
+      eventType: 'ClassroomSeatReleased',
+      actorId: input.enrollmentId,
+      correlationId: input.correlationId,
+      idempotencyKey: input.idempotencyKey,
+      details: {
+        enrollmentId: input.enrollmentId,
+        enrolledCount: group.enrolledCount,
+      },
+    });
+
+    return {
+      classroomGroupId: saved.classroomGroupId,
+      enrolledCount: saved.enrolledCount,
+      availableSeats: saved.availableSeats,
+      classroomVersion: saved.version,
+    };
+  }
+
+  async getTermMinimumRequirements(
+    _input: GetTermMinimumRequirementsInput,
+  ): Promise<TermMinimumRequirementsOutput> {
+    return {
+      minSubjects: null,
+      minCredits: null,
+    };
+  }
+
+  async validateClassroomAndSubjectForLesson(
+    input: ValidateClassroomAndSubjectForLessonInput,
+  ): Promise<ValidateClassroomAndSubjectForLessonOutput> {
+    const reasons: string[] = [];
+    const group = await this.classroomGroupRepository.findById(input.classroomGroupId);
+
+    if (!group) {
+      return {
+        isValid: false,
+        classroomStatus: null,
+        isTeacherAssigned: false,
+        assignedTeacherId: null,
+        reasons: [`Classroom group ${input.classroomGroupId} not found`],
+      };
+    }
+
+    if (group.status !== 'OPEN' && group.status !== 'IN_PROGRESS') {
+      reasons.push(`Classroom group ${input.classroomGroupId} is not OPEN or IN_PROGRESS`);
+    }
+
+    const offering = group.offerings.find((item) => item.subjectId === input.subjectId);
+    if (!offering) {
+      reasons.push(
+        `Subject ${input.subjectId} is not offered in classroom group ${input.classroomGroupId}`,
+      );
+      return {
+        isValid: false,
+        classroomStatus: group.status,
+        isTeacherAssigned: false,
+        assignedTeacherId: null,
+        reasons,
+      };
+    }
+
+    const isTeacherAssigned =
+      input.teacherId === undefined || input.teacherId === null
+        ? true
+        : offering.teacherId === input.teacherId;
+
+    if (!isTeacherAssigned) {
+      reasons.push(
+        `Teacher ${input.teacherId} is not assigned to subject ${input.subjectId} in classroom group ${input.classroomGroupId}`,
+      );
+    }
+
+    return {
+      isValid: reasons.length === 0,
+      classroomStatus: group.status,
+      isTeacherAssigned,
+      assignedTeacherId: offering.teacherId,
+      reasons,
+    };
+  }
+
+  async getAttendanceMinimumThreshold(
+    _input: GetAttendanceMinimumThresholdInput,
+  ): Promise<AttendanceMinimumThresholdOutput> {
+    return {
+      minimumAttendancePercentage: DEFAULT_MIN_ATTENDANCE_PERCENTAGE,
+      sourceScope: 'DEFAULT',
+      notes: null,
+    };
+  }
+
+  async validateTeacherScope(
+    input: ValidateTeacherScopeInput,
+  ): Promise<ValidateTeacherScopeOutput> {
+    const page = await this.classroomGroupRepository.findPage({
+      page: 1,
+      limit: 100,
+      teacherId: input.teacherId,
+    });
+
+    const allowedGroupSet = new Set<string>();
+    const allowedSubjectSet = new Set<string>();
+
+    for (const group of page.items) {
+      for (const offering of group.offerings) {
+        if (offering.teacherId === input.teacherId) {
+          allowedGroupSet.add(group.classroomGroupId);
+          allowedSubjectSet.add(offering.subjectId);
+        }
+      }
+    }
+
+    const allowedClassroomGroupIds = Array.from(allowedGroupSet);
+    const allowedSubjectIds = Array.from(allowedSubjectSet);
+
+    const requestedGroups = [
+      ...(input.classroomGroupId ? [input.classroomGroupId] : []),
+      ...(input.classroomGroupIds ?? []),
+    ];
+    const requestedSubjects = [
+      ...(input.subjectId ? [input.subjectId] : []),
+      ...(input.subjectIds ?? []),
+    ];
+
+    const unauthorizedGroup = requestedGroups.find((id) => !allowedGroupSet.has(id));
+    if (unauthorizedGroup) {
+      return {
+        isAuthorized: false,
+        allowedClassroomGroupIds,
+        allowedSubjectIds,
+        reason: `Teacher ${input.teacherId} is not assigned to classroom group ${unauthorizedGroup}`,
+      };
+    }
+
+    const unauthorizedSubject = requestedSubjects.find((id) => !allowedSubjectSet.has(id));
+    if (unauthorizedSubject) {
+      return {
+        isAuthorized: false,
+        allowedClassroomGroupIds,
+        allowedSubjectIds,
+        reason: `Teacher ${input.teacherId} is not assigned to subject ${unauthorizedSubject}`,
+      };
+    }
+
+    return {
+      isAuthorized: true,
+      allowedClassroomGroupIds,
+      allowedSubjectIds,
+      reason: null,
+    };
+  }
+
+  async getClassroomOccupancyForReport(
+    input: GetClassroomOccupancyForReportInput,
+  ): Promise<GetClassroomOccupancyForReportOutput> {
+    const page = await this.classroomGroupRepository.findPage({
+      page: 1,
+      limit: 100,
+      courseId: input.courseId ?? undefined,
+      academicTerm: input.academicTerm ?? undefined,
+    });
+
+    const statusFilter = input.statuses ? new Set<ClassroomGroupStatus>(input.statuses) : null;
+    const filtered = page.items
+      .filter((group) => (statusFilter ? statusFilter.has(group.status) : true))
+      .map((group) => group.toSnapshot())
+      .sort(compareOccupancyOrder);
+
+    const totalCount = filtered.length;
+    const sliced = filtered.slice(input.offset, input.offset + input.limit);
+
+    return {
+      classroomGroups: sliced,
+      totalCount,
+    };
+  }
+}
+
+function savedEnrolledCount(group: ClassroomGroup): number {
+  return group.enrolledCount;
+}
+
+function compareOccupancyOrder(a: ClassroomGroupProps, b: ClassroomGroupProps): number {
+  const termCmp = a.academicTerm.localeCompare(b.academicTerm);
+  if (termCmp !== 0) return termCmp;
+  if (a.sortKey !== b.sortKey) return a.sortKey - b.sortKey;
+  return a.classroomGroupId.localeCompare(b.classroomGroupId);
+}
+
+export { withTransaction };

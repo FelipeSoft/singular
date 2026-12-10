@@ -2,9 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
+import * as academicCatalogSchema from '../modules/academic-catalog/models/repositories/schema';
 import * as iamSchema from '../modules/identity-access-management/models/repositories/schema';
 
-export const schema = { ...iamSchema };
+export const schema = { ...iamSchema, ...academicCatalogSchema };
 
 export interface TestDatabase {
   name: string;
