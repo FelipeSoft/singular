@@ -4,7 +4,9 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import * as iamSchema from '../modules/identity-access-management/models/repositories/schema';
 
-export const schema = { ...iamSchema };
+import * as enrollmentsSchema from '../modules/enrollments/models/repositories/schema';
+
+export const schema = { ...iamSchema, ...enrollmentsSchema };
 
 export interface TestDatabase {
   name: string;
