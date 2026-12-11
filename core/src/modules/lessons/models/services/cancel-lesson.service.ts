@@ -1,7 +1,5 @@
 import type { TransactionContext } from '../../../../shared/transaction-context';
-import type {
-  AttendanceTrackingLessonConsumerFacade,
-} from '../../../../test-support/stub-attendance-tracking-facade';
+import type { AttendanceTrackingContract } from '../../../attendance-tracking/facades/attendance-tracking-contract';
 import { HttpProblemError } from '../../../../shared/http/problem';
 import type { UserRole } from '../../../../shared/http/user-role';
 import type { LessonStatus } from '../domain/lesson';
@@ -33,7 +31,7 @@ export interface CancelLessonUseCase {
 export class CancelLessonService implements CancelLessonUseCase {
   constructor(
     private readonly lessonRepository: LessonRepository,
-    private readonly attendanceTrackingFacade: AttendanceTrackingLessonConsumerFacade,
+    private readonly attendanceTrackingFacade: Pick<AttendanceTrackingContract, 'cancelLessonAttendancePendencies'>,
   ) {}
 
   async execute(input: CancelLessonInput): Promise<CancelLessonOutput> {

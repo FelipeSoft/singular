@@ -1,12 +1,6 @@
-import type {
-  EnrollmentsLessonConsumerFacade,
-} from '../../../../test-support/stub-enrollments-facade';
-import type {
-  FileUploadLessonConsumerFacade,
-} from '../../../../test-support/stub-file-upload-facade';
-import type {
-  ObjectStorageLessonConsumerFacade,
-} from '../../../../test-support/stub-object-storage-facade';
+import type { ActiveStudentEnrollmentContract } from '../../../enrollments/facades/enrollments-contract';
+import type { FileUploadLessonConsumerContract } from '../../facades/file-upload-contract';
+import type { ObjectStorageLessonConsumerContract } from '../../facades/object-storage-contract';
 import { HttpProblemError } from '../../../../shared/http/problem';
 import type { UserRole } from '../../../../shared/http/user-role';
 import type { LessonProps } from '../domain/lesson';
@@ -44,9 +38,9 @@ const DOWNLOAD_URL_TTL_SECONDS = 900;
 export class GetLessonDetailsService implements GetLessonDetailsUseCase {
   constructor(
     private readonly lessonRepository: LessonRepository,
-    private readonly enrollmentsFacade: EnrollmentsLessonConsumerFacade,
-    private readonly fileUploadFacade: FileUploadLessonConsumerFacade,
-    private readonly storageFacade: ObjectStorageLessonConsumerFacade,
+    private readonly enrollmentsFacade: Pick<ActiveStudentEnrollmentContract, 'validateActiveStudentEnrollment'>,
+    private readonly fileUploadFacade: FileUploadLessonConsumerContract,
+    private readonly storageFacade: ObjectStorageLessonConsumerContract,
   ) {}
 
   async execute(input: GetLessonDetailsInput): Promise<GetLessonDetailsOutput> {

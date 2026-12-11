@@ -76,6 +76,7 @@ export const addCourseSubjectSchema = {
     properties: {
       name: text(200),
       workloadHours: { type: 'integer', minimum: 1, maximum: 10000 },
+      credits: { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'null' }] },
       sortKey: { type: 'integer', minimum: 1, maximum: 100 },
       prerequisiteSubjectIds: {
         type: 'array',

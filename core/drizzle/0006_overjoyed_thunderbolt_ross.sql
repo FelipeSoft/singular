@@ -1,0 +1,1 @@
+ALTER TABLE "subjects" ADD CONSTRAINT "ck_subjects_credits_nonnegative" CHECK ("subjects"."credits" IS NULL OR "subjects"."credits" >= 0);

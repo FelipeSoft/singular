@@ -6,6 +6,7 @@ export interface SubjectProps {
   courseId: string;
   name: string;
   workloadHours: number;
+  credits?: number | null;
   sortKey: number;
   prerequisiteSubjectIds: string[];
   createdAt: Date;
@@ -16,6 +17,7 @@ export interface CreateSubjectInput {
   courseId: string;
   name: string;
   workloadHours: number;
+  credits?: number | null;
   sortKey: number;
   prerequisiteSubjectIds?: string[];
 }
@@ -23,6 +25,7 @@ export interface CreateSubjectInput {
 export interface AddSubjectInput {
   name: string;
   workloadHours: number;
+  credits?: number | null;
   sortKey: number;
   prerequisiteSubjectIds?: string[];
 }
@@ -36,6 +39,7 @@ export class Subject {
       courseId: props.courseId,
       name: props.name,
       workloadHours: props.workloadHours,
+      credits: props.credits ?? null,
       sortKey: props.sortKey,
       prerequisiteSubjectIds: [...props.prerequisiteSubjectIds],
       createdAt: new Date(props.createdAt.getTime()),
@@ -53,6 +57,12 @@ export class Subject {
         'Subject workloadHours must be an integer greater than 0.',
       );
     }
+    if (input.credits !== undefined && input.credits !== null &&
+      (!Number.isInteger(input.credits) || input.credits < 0)) {
+      throw AcademicCatalogDomainError.courseOrClassroomInvalid(
+        'Subject credits must be a non-negative integer or null.',
+      );
+    }
     if (!Number.isInteger(input.sortKey) || input.sortKey < 1) {
       throw AcademicCatalogDomainError.courseOrClassroomInvalid(
         'Subject sortKey must be an integer greater than or equal to 1.',
@@ -65,6 +75,7 @@ export class Subject {
       courseId: input.courseId,
       name: trimmedName,
       workloadHours: input.workloadHours,
+      credits: input.credits ?? null,
       sortKey: input.sortKey,
       prerequisiteSubjectIds: Array.from(new Set(input.prerequisiteSubjectIds ?? [])),
       createdAt: now,
@@ -123,6 +134,10 @@ export class Subject {
     return this.props.sortKey;
   }
 
+  public get credits(): number | null {
+    return this.props.credits ?? null;
+  }
+
   public get prerequisiteSubjectIds(): string[] {
     return [...this.props.prerequisiteSubjectIds];
   }
@@ -141,6 +156,7 @@ export class Subject {
       courseId: this.props.courseId,
       name: this.props.name,
       workloadHours: this.props.workloadHours,
+      credits: this.props.credits ?? null,
       sortKey: this.props.sortKey,
       prerequisiteSubjectIds: [...this.props.prerequisiteSubjectIds],
       createdAt: new Date(this.props.createdAt.getTime()),

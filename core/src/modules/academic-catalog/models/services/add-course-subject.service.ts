@@ -11,6 +11,7 @@ export interface AddCourseSubjectServiceInput {
   courseId: string;
   name: string;
   workloadHours: number;
+  credits?: number | null;
   sortKey: number;
   prerequisiteSubjectIds?: string[];
   actorUserId: string;
@@ -45,6 +46,7 @@ export class AddCourseSubjectService implements AddCourseSubjectUseCase {
     course.addSubject({
       name: input.name.trim(),
       workloadHours: input.workloadHours,
+      credits: input.credits ?? null,
       sortKey: input.sortKey,
       prerequisiteSubjectIds: input.prerequisiteSubjectIds ?? [],
     });
@@ -61,6 +63,7 @@ export class AddCourseSubjectService implements AddCourseSubjectUseCase {
       details: {
         name: input.name.trim(),
         workloadHours: input.workloadHours,
+        credits: input.credits ?? null,
         sortKey: input.sortKey,
       },
     });

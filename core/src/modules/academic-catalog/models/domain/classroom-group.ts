@@ -18,6 +18,8 @@ export interface ClassroomGroupProps {
   sortKey: number;
   maxCapacity: number;
   enrolledCount: number;
+  minSubjectsPerTerm?: number | null;
+  minCreditsPerTerm?: number | null;
   offerings: ClassroomSubjectOfferingProps[];
   status: ClassroomGroupStatus;
   version: number;
@@ -138,6 +140,8 @@ export class ClassroomGroup {
     sortKey: number;
     maxCapacity: number;
     enrolledCount: number;
+    minSubjectsPerTerm: number | null;
+    minCreditsPerTerm: number | null;
     offerings: Map<string, ClassroomSubjectOfferingProps>;
     status: ClassroomGroupStatus;
     version: number;
@@ -164,6 +168,8 @@ export class ClassroomGroup {
       sortKey: props.sortKey,
       maxCapacity: props.maxCapacity,
       enrolledCount: props.enrolledCount,
+      minSubjectsPerTerm: props.minSubjectsPerTerm ?? null,
+      minCreditsPerTerm: props.minCreditsPerTerm ?? null,
       offerings: offeringsMap,
       status: props.status,
       version: props.version,
@@ -198,6 +204,8 @@ export class ClassroomGroup {
       sortKey: input.sortKey,
       maxCapacity: input.maxCapacity,
       enrolledCount: 0,
+      minSubjectsPerTerm: null,
+      minCreditsPerTerm: null,
       offerings: [],
       status: 'OPEN',
       version: 1,
@@ -359,6 +367,14 @@ export class ClassroomGroup {
     return this.props.enrolledCount;
   }
 
+  public get minSubjectsPerTerm(): number | null {
+    return this.props.minSubjectsPerTerm;
+  }
+
+  public get minCreditsPerTerm(): number | null {
+    return this.props.minCreditsPerTerm;
+  }
+
   public get availableSeats(): number {
     return this.props.maxCapacity - this.props.enrolledCount;
   }
@@ -393,6 +409,8 @@ export class ClassroomGroup {
       sortKey: this.props.sortKey,
       maxCapacity: this.props.maxCapacity,
       enrolledCount: this.props.enrolledCount,
+      minSubjectsPerTerm: this.props.minSubjectsPerTerm,
+      minCreditsPerTerm: this.props.minCreditsPerTerm,
       offerings: Array.from(this.props.offerings.values()).map((offering) => ({
         subjectId: offering.subjectId,
         teacherId: offering.teacherId,

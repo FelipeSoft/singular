@@ -1,7 +1,5 @@
 import type { TransactionContext } from '../../../../shared/transaction-context';
-import type {
-  FileUploadLessonConsumerFacade,
-} from '../../../../test-support/stub-file-upload-facade';
+import type { FileUploadLessonConsumerContract } from '../../facades/file-upload-contract';
 import { HttpProblemError } from '../../../../shared/http/problem';
 import type { UserRole } from '../../../../shared/http/user-role';
 import { LessonsDomainError } from '../domain/lessons-domain-error';
@@ -30,7 +28,7 @@ export interface RemoveLessonMaterialUseCase {
 export class RemoveLessonMaterialService implements RemoveLessonMaterialUseCase {
   constructor(
     private readonly lessonRepository: LessonRepository,
-    private readonly fileUploadFacade: FileUploadLessonConsumerFacade,
+    private readonly fileUploadFacade: FileUploadLessonConsumerContract,
   ) {}
 
   async execute(input: RemoveLessonMaterialInput): Promise<RemoveLessonMaterialOutput> {

@@ -1,48 +1,22 @@
-import type { TransactionContext } from '../shared/transaction-context';
+import type {
+  ConsumeLessonFileInput,
+  ConsumedLessonFile,
+  FileUploadLessonConsumerContract,
+  FindAttachedLessonFilesInput,
+  FindAttachedLessonFilesOutput,
+  LessonFilePurpose,
+  ReleaseLessonFileInput,
+  ReleaseLessonFileOutput,
+} from '../modules/lessons/facades/file-upload-contract';
 
-export type FileUploadPurpose = 'LESSON_MATERIAL' | 'ABSENCE_JUSTIFICATION';
-
-export interface ConsumeFileUploadInput {
-  fileId: string;
-  purpose: FileUploadPurpose;
-  actorUserId: string;
-  actorRole: 'STUDENT' | 'TEACHER' | 'COORDINATOR' | 'ADMINISTRATIVE_STAFF';
-  correlationId: string;
-  transaction?: TransactionContext;
-}
-
-export interface ConsumedFile {
-  fileId: string;
-  objectKey: string;
-  originalFileName: string;
-  contentType: string;
-  sizeBytes: number;
-}
-
-export interface ReleaseFileInput {
-  fileId: string;
-  correlationId: string;
-  transaction?: TransactionContext;
-}
-
-export interface ReleaseFileOutput {
-  released: boolean;
-}
-
-export interface FindAttachedFilesInput {
-  fileIds: string[];
-  correlationId: string;
-}
-
-export interface FindAttachedFilesOutput {
-  files: ConsumedFile[];
-}
-
-export interface FileUploadLessonConsumerFacade {
-  consumeUpload(input: ConsumeFileUploadInput): Promise<ConsumedFile>;
-  releaseFile(input: ReleaseFileInput): Promise<ReleaseFileOutput>;
-  findAttachedFiles(input: FindAttachedFilesInput): Promise<FindAttachedFilesOutput>;
-}
+export type FileUploadPurpose = LessonFilePurpose;
+export type ConsumeFileUploadInput = ConsumeLessonFileInput;
+export type ConsumedFile = ConsumedLessonFile;
+export type ReleaseFileInput = ReleaseLessonFileInput;
+export type ReleaseFileOutput = ReleaseLessonFileOutput;
+export type FindAttachedFilesInput = FindAttachedLessonFilesInput;
+export type FindAttachedFilesOutput = FindAttachedLessonFilesOutput;
+export type FileUploadLessonConsumerFacade = FileUploadLessonConsumerContract;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

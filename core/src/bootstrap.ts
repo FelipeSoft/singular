@@ -88,6 +88,8 @@ import type { LessonsEnrollmentContract } from './modules/lessons/facades/enroll
 import type { LessonsContract } from './modules/lessons/facades/lessons-contract';
 import type { LessonsSubjectClassroomContract } from './modules/lessons/facades/subject-classroom-lessons-contract';
 import type { LessonsTeacherScheduleLookup } from './modules/lessons/facades/teacher-schedule-contract';
+import { LessonsFacade } from './modules/lessons/facades/lessons-facade';
+import { DrizzleORMLessonRepository } from './modules/lessons/models/repositories/drizzle-lesson-repository';
 import { DrizzleORMMemberRepository } from './modules/people-management/models/repositories/drizzle-member-repository';
 import { PeopleManagementFacade } from './modules/people-management/facades/people-management-facade';
 import { PeopleQueryFacade } from './modules/people-management/facades/people-query-facade';
@@ -105,9 +107,7 @@ import {
 } from './modules/people-management/models/services';
 import type { AppConfig } from './shared/config';
 import type { DrizzleDatabase } from './shared/drizzle-transaction';
-import { StubAcademicCatalogFacade } from './test-support/stub-academic-catalog-facade';
-import { StubEnrollmentsFacade } from './test-support/stub-enrollments-facade';
-import { StubLessonsFacade } from './test-support/stub-lessons-facade';
+import { DependencyUnavailableError } from './shared/errors';
 
 export interface EnrollmentDependencies {
   academicCatalog: AcademicCatalogClassroomEnrollmentContract;
@@ -120,16 +120,17 @@ export interface BootstrapDependencies {
   config: AppConfig;
   db: DrizzleDatabase;
   logger: Logger;
-  peopleManagement: PeopleManagementMemberLookup;
+  peopleManagement?: PeopleManagementMemberLookup;
   /** Override opcional para contatos; por padrão usa a facade real de People Management. */
   peopleManagementContacts?: PeopleManagementContactsContract;
   peopleManagementTeacherValidation?: PeopleManagementTeacherValidation;
   /** Facade de Lessons usada por Attendance e Academic Catalog. */
-  lessons?: LessonsContract & LessonsSubjectClassroomContract;
+  lessons?: LessonsContract & LessonsSubjectClassroomContract & LessonsEnrollmentContract &
+    LessonsTeacherScheduleLookup;
   lessonsPeople?: LessonsTeacherScheduleLookup;
   enrollmentsClassroom?: EnrollmentsClassroomContract;
   enrollments?: ActiveStudentEnrollmentContract;
-  enrollmentDependencies: EnrollmentDependencies;
+  enrollmentDependencies?: Partial<EnrollmentDependencies>;
   academicCatalog?: AcademicCatalogContract;
   fileUpload?: FileUploadConsumerContract;
 }
@@ -182,13 +183,31 @@ export async function bootstrap(
   };
   const tokenSigner = new TokenSignerFacade(tokenConfig);
   const tokenVerifier = new AccessTokenVerifier(tokenConfig);
-  const lessonsPeople: LessonsTeacherScheduleLookup = deps.lessonsPeople ?? {
-    hasScheduledLessonsForTeacher: async () => ({
-      hasBlockingScheduledLessons: false,
-      scheduledLessonCount: 0,
-      scheduledLessonIds: [],
-    }),
-  };
+  const memberRepository = new DrizzleORMMemberRepository(db);
+  const peopleQueryFacade = new PeopleQueryFacade(memberRepository);
+  const peopleManagementFacade = new PeopleManagementFacade(memberRepository);
+  const peopleManagementLookup = deps.peopleManagement ?? peopleManagementFacade;
+  const lessonRepository = new DrizzleORMLessonRepository(db);
+  const lessonsFacade = deps.lessons ?? new LessonsFacade(lessonRepository);
+  const lessonsPeople: LessonsTeacherScheduleLookup = deps.lessonsPeople ?? lessonsFacade;
+
+  const enrollmentRepository = new DrizzleORMEnrollmentRepository(db);
+  const enrollmentQuery = new EnrollmentsQueryFacade(enrollmentRepository);
+  const enrollmentCommands = new EnrollmentCommandService(enrollmentRepository);
+  const enrollmentsFacade = new EnrollmentsFacade(enrollmentRepository);
+
+  const courseRepository = new DrizzleORMCourseRepository(db);
+  const subjectRepository = new DrizzleORMSubjectRepository(db);
+  const classroomGroupRepository = new DrizzleORMClassroomGroupRepository(db);
+  const academicCatalogQueryFacade = new AcademicCatalogQueryFacade(
+    courseRepository,
+    classroomGroupRepository,
+  );
+  const academicCatalogFacade = new AcademicCatalogFacade(
+    courseRepository,
+    subjectRepository,
+    classroomGroupRepository,
+  );
 
   // --- Identity & Access Management ---
   const userRepository = new DrizzleORMUserRepository(db);
@@ -201,7 +220,7 @@ export async function bootstrap(
   );
   const inactivateUser = new InactivateUserService(
     userRepository,
-    deps.peopleManagement,
+    peopleManagementLookup,
     lessonsPeople,
   );
   const activateUser = new ActivateUserService(userRepository);
@@ -212,12 +231,6 @@ export async function bootstrap(
     inactivateUser,
     activateUser,
   );
-
-  const memberRepository = new DrizzleORMMemberRepository(db);
-  const peopleQueryFacade = new PeopleQueryFacade(memberRepository);
-  const peopleManagementFacade = new PeopleManagementFacade(memberRepository);
-  const peopleManagementLookup =
-    deps.peopleManagement ?? peopleManagementFacade;
 
   const authenticateUser = new AuthenticateUserService(
     userRepository,
@@ -258,14 +271,12 @@ export async function bootstrap(
   // --- Attendance Tracking ---
   const peopleManagementContacts: PeopleManagementContactsContract =
     deps.peopleManagementContacts ?? peopleManagementFacade;
-  const lessonsFacade =
-    deps.lessons ?? new StubLessonsFacade();
-  const attendanceEnrollmentsFacade = deps.enrollments ?? new StubEnrollmentsFacade();
+  const attendanceEnrollmentsFacade = deps.enrollments ?? enrollmentsFacade;
   const attendanceAcademicCatalogFacade: AcademicCatalogContract =
-    deps.academicCatalog ?? new StubAcademicCatalogFacade();
+    deps.academicCatalog ?? academicCatalogFacade;
   const fileUploadFacade: FileUploadConsumerContract = deps.fileUpload ?? {
     async consumeUpload() {
-      // No-op stub até o slice File Upload ser integrado
+      throw new DependencyUnavailableError('File Upload');
     },
   };
 
@@ -319,17 +330,18 @@ export async function bootstrap(
     peopleManagementFacade: peopleManagementContacts,
   });
 
-  const enrollmentRepository = new DrizzleORMEnrollmentRepository(db);
-  const enrollmentQuery = new EnrollmentsQueryFacade(enrollmentRepository);
-  const enrollmentCommands = new EnrollmentCommandService(enrollmentRepository);
-  const enrollmentsFacade = new EnrollmentsFacade(enrollmentRepository);
-  const { academicCatalog, attendanceTracking, lessons, peopleManagement } =
-    deps.enrollmentDependencies;
+  const academicCatalog =
+    deps.enrollmentDependencies?.academicCatalog ?? academicCatalogFacade;
+  const attendanceTracking =
+    deps.enrollmentDependencies?.attendanceTracking ?? attendanceTrackingFacade;
+  const lessons =
+    deps.enrollmentDependencies?.lessons ?? lessonsFacade;
+  const peopleManagement =
+    deps.enrollmentDependencies?.peopleManagement ?? peopleManagementFacade;
   const updateSubjects = new UpdateEnrollmentSubjectsService(
     enrollmentCommands,
     enrollmentQuery,
     academicCatalog,
-    attendanceTracking,
   );
   const enrollmentServices = {
     addSubject: new AddEnrollmentSubjectService(updateSubjects),
@@ -339,19 +351,6 @@ export async function bootstrap(
       peopleManagement,
     ),
   };
-
-  const courseRepository = new DrizzleORMCourseRepository(db);
-  const subjectRepository = new DrizzleORMSubjectRepository(db);
-  const classroomGroupRepository = new DrizzleORMClassroomGroupRepository(db);
-  const academicCatalogQueryFacade = new AcademicCatalogQueryFacade(
-    courseRepository,
-    classroomGroupRepository,
-  );
-  const academicCatalogFacade = new AcademicCatalogFacade(
-    courseRepository,
-    subjectRepository,
-    classroomGroupRepository,
-  );
 
   const createCourse = new CreateCourseService(courseRepository, academicCatalogQueryFacade);
   const updateCourseDetails = new UpdateCourseDetailsService(courseRepository, academicCatalogQueryFacade);

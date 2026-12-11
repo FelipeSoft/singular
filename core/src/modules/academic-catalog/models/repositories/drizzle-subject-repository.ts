@@ -16,6 +16,7 @@ function toSubjectProps(row: SubjectRow): SubjectProps {
     courseId: row.courseId,
     name: row.name,
     workloadHours: row.workloadHours,
+    credits: row.credits,
     sortKey: row.sortKey,
     prerequisiteSubjectIds: [...row.prerequisiteSubjectIds],
     createdAt: row.createdAt,

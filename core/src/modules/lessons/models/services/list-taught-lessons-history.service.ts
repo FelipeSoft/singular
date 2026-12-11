@@ -1,9 +1,5 @@
-import type {
-  AcademicCatalogLessonConsumerFacade,
-} from '../../../../test-support/stub-academic-catalog-facade';
-import type {
-  EnrollmentsLessonConsumerFacade,
-} from '../../../../test-support/stub-enrollments-facade';
+import type { AcademicCatalogContract } from '../../../academic-catalog/facades/academic-catalog-operations-contract';
+import type { ActiveStudentEnrollmentContract } from '../../../enrollments/facades/enrollments-contract';
 import { HttpProblemError } from '../../../../shared/http/problem';
 import type { UserRole } from '../../../../shared/http/user-role';
 import type { LessonProps } from '../domain/lesson';
@@ -36,8 +32,8 @@ export interface ListTaughtLessonsHistoryUseCase {
 export class ListTaughtLessonsHistoryService implements ListTaughtLessonsHistoryUseCase {
   constructor(
     private readonly lessonRepository: LessonRepository,
-    private readonly enrollmentsFacade: EnrollmentsLessonConsumerFacade,
-    private readonly academicCatalogFacade: AcademicCatalogLessonConsumerFacade,
+    private readonly enrollmentsFacade: Pick<ActiveStudentEnrollmentContract, 'validateActiveStudentEnrollment'>,
+    private readonly academicCatalogFacade: Pick<AcademicCatalogContract, 'validateTeacherScope'>,
   ) {}
 
   async execute(input: ListTaughtLessonsHistoryInput): Promise<ListTaughtLessonsHistoryOutput> {
@@ -67,7 +63,7 @@ export class ListTaughtLessonsHistoryService implements ListTaughtLessonsHistory
         subjectId: input.subjectId ?? null,
         correlationId: input.correlationId,
       });
-      if (!scopeCheck.isValid) {
+      if (!scopeCheck.isAuthorized) {
         throw HttpProblemError.forbidden('You do not have permission to view lessons.');
       }
     } else if (input.actorRole !== 'COORDINATOR' && input.actorRole !== 'ADMINISTRATIVE_STAFF') {

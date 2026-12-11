@@ -17,6 +17,7 @@ export interface SubjectResponse {
   courseId: string;
   name: string;
   workloadHours: number;
+  credits: number | null;
   sortKey: number;
   prerequisiteSubjectIds: string[];
   createdAt: string;
@@ -62,6 +63,7 @@ const toSubjectResponse = (subject: SubjectProps): SubjectResponse => ({
   courseId: subject.courseId,
   name: subject.name,
   workloadHours: subject.workloadHours,
+  credits: subject.credits ?? null,
   sortKey: subject.sortKey,
   prerequisiteSubjectIds: [...subject.prerequisiteSubjectIds],
   createdAt: subject.createdAt.toISOString(),

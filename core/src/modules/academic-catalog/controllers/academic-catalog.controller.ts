@@ -181,6 +181,7 @@ export function registerAcademicCatalogRoutes(
       const body = request.body as {
         name: string;
         workloadHours: number;
+        credits?: number | null;
         sortKey: number;
         prerequisiteSubjectIds?: string[];
       };
@@ -190,6 +191,7 @@ export function registerAcademicCatalogRoutes(
         courseId: courseId.toLowerCase(),
         name: body.name,
         workloadHours: body.workloadHours,
+        credits: body.credits ?? null,
         sortKey: body.sortKey,
         ...(body.prerequisiteSubjectIds && {
           prerequisiteSubjectIds: body.prerequisiteSubjectIds.map((id) => id.toLowerCase()),

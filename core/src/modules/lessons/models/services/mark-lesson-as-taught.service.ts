@@ -1,10 +1,6 @@
 import type { TransactionContext } from '../../../../shared/transaction-context';
-import type {
-  AttendanceTrackingLessonConsumerFacade,
-} from '../../../../test-support/stub-attendance-tracking-facade';
-import type {
-  EnrollmentsLessonConsumerFacade,
-} from '../../../../test-support/stub-enrollments-facade';
+import type { AttendanceTrackingContract } from '../../../attendance-tracking/facades/attendance-tracking-contract';
+import type { EnrollmentsContract } from '../../../enrollments/facades/enrollments-contract';
 import { HttpProblemError } from '../../../../shared/http/problem';
 import type { UserRole } from '../../../../shared/http/user-role';
 import type { LessonStatus } from '../domain/lesson';
@@ -36,8 +32,8 @@ export interface MarkLessonAsTaughtUseCase {
 export class MarkLessonAsTaughtService implements MarkLessonAsTaughtUseCase {
   constructor(
     private readonly lessonRepository: LessonRepository,
-    private readonly enrollmentsFacade: EnrollmentsLessonConsumerFacade,
-    private readonly attendanceTrackingFacade: AttendanceTrackingLessonConsumerFacade,
+    private readonly enrollmentsFacade: Pick<EnrollmentsContract, 'listActiveStudentsForClassroomSubject'>,
+    private readonly attendanceTrackingFacade: Pick<AttendanceTrackingContract, 'initializeLessonAttendance'>,
   ) {}
 
   async execute(input: MarkLessonAsTaughtInput): Promise<MarkLessonAsTaughtOutput> {

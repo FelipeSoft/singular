@@ -19,6 +19,7 @@ export interface ValidateEnrollmentSelectionOutput {
   isValid: boolean;
   availableSeats: number;
   classroomVersion: number;
+  failure: 'COURSE_NOT_FOUND' | 'CLASSROOM_GROUP_NOT_FOUND' | 'UNAVAILABLE' | 'INVALID_SUBJECTS' | null;
   reasons: string[];
 }
 
@@ -65,6 +66,18 @@ export interface GetTermMinimumRequirementsInput {
 export interface TermMinimumRequirementsOutput {
   minSubjects: number | null;
   minCredits: number | null;
+  creditsBySubjectId: Record<string, number> | null;
+}
+
+export interface GetClassroomSeatStateInput {
+  classroomGroupId: string;
+  correlationId: string;
+}
+
+export interface GetClassroomSeatStateOutput {
+  classroomStatus: ClassroomGroupStatus | null;
+  classroomVersion: number | null;
+  availableSeats: number | null;
 }
 
 export interface ValidateClassroomAndSubjectForLessonInput {
@@ -84,7 +97,7 @@ export interface ValidateClassroomAndSubjectForLessonOutput {
 }
 
 export interface GetAttendanceMinimumThresholdInput {
-  subjectId: string;
+  subjectId?: string | null;
   courseId?: string | null;
   classroomGroupId?: string | null;
   correlationId: string;
@@ -132,6 +145,7 @@ export interface AcademicCatalogContract {
   validateEnrollmentSelection(
     input: ValidateEnrollmentSelectionInput,
   ): Promise<ValidateEnrollmentSelectionOutput>;
+  getClassroomSeatState(input: GetClassroomSeatStateInput): Promise<GetClassroomSeatStateOutput>;
   reserveClassroomSeat(input: ReserveClassroomSeatInput): Promise<ReserveClassroomSeatOutput>;
   releaseClassroomSeat(input: ReleaseClassroomSeatInput): Promise<ReleaseClassroomSeatOutput>;
   getTermMinimumRequirements(

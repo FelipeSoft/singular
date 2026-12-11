@@ -5,6 +5,7 @@ import {
   type ClassroomGroupProps,
   type ClassroomGroupStatus,
 } from '../models/domain/classroom-group';
+import { AcademicCatalogDomainError } from '../models/domain/academic-catalog-domain-error';
 import type { CourseRepository } from '../models/repositories/course-repository';
 import type { ClassroomGroupRepository } from '../models/repositories/classroom-group-repository';
 import type { SubjectRepository } from '../models/repositories/subject-repository';
@@ -12,6 +13,8 @@ import type {
   AcademicCatalogContract,
   AttendanceMinimumThresholdOutput,
   GetAttendanceMinimumThresholdInput,
+  GetClassroomSeatStateInput,
+  GetClassroomSeatStateOutput,
   GetClassroomOccupancyForReportInput,
   GetClassroomOccupancyForReportOutput,
   GetTermMinimumRequirementsInput,
@@ -75,7 +78,7 @@ export class AcademicCatalogFacade implements AcademicCatalogContract {
       if (group.status !== 'OPEN') {
         reasons.push(`Classroom group ${input.classroomGroupId} is not OPEN (status: ${group.status})`);
       }
-      if (group.availableSeats < input.subjectIds.length || group.availableSeats <= 0) {
+      if (group.availableSeats <= 0) {
         reasons.push(`Classroom group ${input.classroomGroupId} has insufficient available seats`);
       }
     }
@@ -126,6 +129,16 @@ export class AcademicCatalogFacade implements AcademicCatalogContract {
       isValid: reasons.length === 0,
       availableSeats,
       classroomVersion,
+      failure: !course
+        ? 'COURSE_NOT_FOUND'
+        : !group
+          ? 'CLASSROOM_GROUP_NOT_FOUND'
+          : reasons.length === 0
+            ? null
+            : reasons.some((reason) => reason.includes('insufficient available seats') ||
+                reason.includes('is not OPEN'))
+              ? 'UNAVAILABLE'
+              : 'INVALID_SUBJECTS',
       reasons,
     };
   }
@@ -207,11 +220,48 @@ export class AcademicCatalogFacade implements AcademicCatalogContract {
   }
 
   async getTermMinimumRequirements(
-    _input: GetTermMinimumRequirementsInput,
+    input: GetTermMinimumRequirementsInput,
   ): Promise<TermMinimumRequirementsOutput> {
+    const [course, group] = await Promise.all([
+      this.courseRepository.findById(input.courseId),
+      this.classroomGroupRepository.findById(input.classroomGroupId),
+    ]);
+    if (!course) throw AcademicCatalogDomainError.courseNotFound(input.courseId);
+    if (!group) throw AcademicCatalogDomainError.classroomNotFound(input.classroomGroupId);
+    if (group.courseId !== input.courseId) {
+      throw AcademicCatalogDomainError.courseOrClassroomInvalid(
+        `Classroom group ${input.classroomGroupId} does not belong to course ${input.courseId}.`,
+      );
+    }
+
+    const subjects = course.subjects.filter((subject) => subject.sortKey === input.sortKey);
+    const creditsBySubjectId = Object.fromEntries(
+      subjects
+        .filter((subject) => subject.credits !== null && subject.credits !== undefined)
+        .map((subject) => [subject.subjectId, subject.credits!]),
+    );
     return {
-      minSubjects: null,
-      minCredits: null,
+      minSubjects: group.minSubjectsPerTerm ?? course.minSubjectsPerTerm ?? null,
+      minCredits: group.minCreditsPerTerm ?? course.minCreditsPerTerm ?? null,
+      creditsBySubjectId,
+    };
+  }
+
+  async getClassroomSeatState(
+    input: GetClassroomSeatStateInput,
+  ): Promise<GetClassroomSeatStateOutput> {
+    const group = await this.classroomGroupRepository.findById(input.classroomGroupId);
+    if (!group) {
+      return {
+        classroomStatus: null,
+        classroomVersion: null,
+        availableSeats: null,
+      };
+    }
+    return {
+      classroomStatus: group.status,
+      classroomVersion: group.version,
+      availableSeats: group.availableSeats,
     };
   }
 
