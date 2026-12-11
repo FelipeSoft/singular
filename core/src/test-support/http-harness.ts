@@ -14,6 +14,10 @@ import { StubAttendanceTrackingFacade } from './stub-attendance-tracking-facade'
 import { StubLessonsFacade } from './stub-lessons-facade';
 import { StubPeopleManagementFacade } from './stub-people-management-facade';
 import type { TestDatabase } from './test-database';
+import { Member } from '../modules/people-management/models/domain/member';
+import { MemberAffiliationType } from '../modules/people-management/models/domain/member-affiliation-type';
+import { DrizzleORMMemberRepository } from '../modules/people-management/models/repositories/drizzle-member-repository';
+import { MemberAuditEventType } from '../modules/people-management/models/repositories/member-repository';
 
 export const TEST_SECRET = 'a-very-long-test-secret-with-32-bytes-min!!';
 export const PASSWORD = 'SenhaForte@2026';
@@ -42,6 +46,9 @@ export interface HttpHarness {
   enrollmentServices: Application['enrollmentServices'];
   logs: () => string;
   seedUser(email: string, role: UserRole, password?: string): Promise<{ userId: string; email: string }>;
+  seedMember(input?: Partial<{
+    fullName: string; cpf: string; cnpj: string | null; email: string; affiliation: string;
+  }>): Promise<{ memberId: string; fullName: string; cpf: string; cnpj: string | null; email: string }>;
   /** Faz login pelo endpoint real e devolve o cookie `name=value`. */
   login(email: string, password?: string): Promise<string>;
   call(options: InjectOptions & { cookie?: string; key?: string | null }): Promise<LightMyRequestResponse>;
@@ -67,6 +74,7 @@ export async function createHttpHarness(database: TestDatabase, config: AppConfi
   });
   await app.ready();
   const repository = new DrizzleORMUserRepository(database.db);
+  const memberRepository = new DrizzleORMMemberRepository(database.db);
 
   const harness: HttpHarness = {
     app,
@@ -89,6 +97,39 @@ export async function createHttpHarness(database: TestDatabase, config: AppConfi
         details: { role },
       });
       return { userId: user.userId, email: user.email };
+    },
+    async seedMember(input = {}) {
+      const affiliation = input.affiliation as 'STUDENT' | 'TEACHER' | 'COORDINATOR' | 'ADMINISTRATIVE_STAFF' | undefined;
+      const member = Member.create({
+        userId: null,
+        fullName: input.fullName ?? 'John Doe',
+        cpf: input.cpf ?? '52998224725',
+        cnpj: input.cnpj ?? null,
+        phoneCountryCode: '55',
+        phoneAreaCode: '19',
+        phoneNumber: '999887744',
+        email: input.email ?? 'john.doe@example.com',
+        addressStreet: 'Rua Teste',
+        addressNumber: '17',
+        addressComplement: null,
+        addressNeighborhood: 'Centro',
+        addressCity: 'Mogi Mirim',
+        addressState: 'SP',
+        addressZipCode: '13800000',
+        addressCountry: 'Brasil',
+        memberAffiliationType: affiliation ?? MemberAffiliationType.STUDENT,
+      });
+      const key = randomUUID();
+      await memberRepository.create(member, key, {
+        eventType: MemberAuditEventType.MEMBER_CREATED,
+        previousStatus: null,
+        newStatus: 'ACTIVE',
+        actorId: randomUUID(),
+        correlationId: randomUUID(),
+        idempotencyKey: key,
+      });
+      const props = member.toSnapshot();
+      return { memberId: props.memberId, fullName: props.fullName, cpf: props.cpf, cnpj: props.cnpj, email: props.email };
     },
     async login(email, password = PASSWORD) {
       const response = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email, password } });
