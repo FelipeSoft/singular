@@ -5,7 +5,9 @@ import pg from 'pg';
 import * as iamSchema from '../modules/identity-access-management/models/repositories/schema';
 import * as attendanceTrackingSchema from '../modules/attendance-tracking/models/repositories/schema.js';
 
-export const schema = { ...iamSchema };
+import * as enrollmentsSchema from '../modules/enrollments/models/repositories/schema';
+
+export const schema = { ...iamSchema, ...enrollmentsSchema };
 
 export interface TestDatabase {
   [x: string]: any;

@@ -6,6 +6,7 @@ import {
   createAttendanceTrackingController,
   type AttendanceTrackingControllerDeps,
 } from './modules/attendance-tracking/controllers/attendance-tracking.controller';
+import { registerEnrollmentsRoutes, type EnrollmentsControllerDeps } from './modules/enrollments/controllers/enrollments.controller';
 import { registerIamRoutes, type IamControllerDeps } from './modules/identity-access-management/controllers/iam.controller';
 import { resolveCorrelationId, runWithCorrelationId, CORRELATION_HEADER } from './shared/correlation';
 import { installProblemHandlers } from './shared/http/error-handler';
@@ -14,6 +15,7 @@ export interface AppOptions {
   logger: Logger;
   iam: IamControllerDeps;
   attendanceTracking: AttendanceTrackingControllerDeps;
+  enrollments?: EnrollmentsControllerDeps;
   corsOrigins?: string[];
   /** Verifica dependências críticas para `GET /health` (ex.: `SELECT 1`). Rejeita se indisponível. */
   healthCheck?: () => Promise<void>;
@@ -57,5 +59,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerIamRoutes(app, options.iam);
   await app.register(createAttendanceTrackingController(options.attendanceTracking));
 
+  if (options.enrollments) registerEnrollmentsRoutes(app, options.enrollments);
   return app;
 }

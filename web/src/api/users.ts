@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { http, parseResponse, withIdempotency } from './client'
 import { roleSchema, type Role } from './auth'
+import { paginated } from './pagination'
 
 /** Contas de acesso (03, IAM §3 a §6). */
 export const userStatusSchema = z.enum(['ACTIVE', 'INACTIVE'])
@@ -14,6 +15,24 @@ export const userSchema = z.object({
   updatedAt: z.string(),
 })
 export type User = z.infer<typeof userSchema>
+export type UserStatus = z.infer<typeof userStatusSchema>
+
+export interface ListUsersQuery {
+  page?: number
+  limit?: number
+  role?: Role
+  status?: UserStatus
+  /** Trecho do e-mail (03, IAM §6). */
+  search?: string
+}
+
+const userPageSchema = paginated(userSchema)
+
+/** `GET /api/v1/users` (03, IAM §6): só `ADMINISTRATIVE_STAFF` e `COORDINATOR`. */
+export async function listUsers(query: ListUsersQuery, signal?: AbortSignal) {
+  const { data } = await http.get('/users', { params: query, signal })
+  return parseResponse(userPageSchema, data)
+}
 
 /** Política de senha do IAM (01 §5.5): 8 a 128 caracteres, ao menos 1 letra e 1 número ou símbolo. */
 export const passwordSchema = z

@@ -1,117 +1,181 @@
-import {
-  AcademicCatalogContract,
-  GetAttendanceMinimumThresholdInput,
-  GetAttendanceMinimumThresholdOutput,
-  ValidateTeacherScopeInput,
-  ValidateTeacherScopeOutput,
-} from '../modules/academic-catalog/facades/academic-catalog-contract.js';
-import { DEFAULT_MINIMUM_ATTENDANCE_PERCENTAGE } from '../modules/attendance-tracking/models/domain/attendance-policy.js';
+import { validate as isUuid } from 'uuid';
+import type {
+  AcademicCatalogClassroomEnrollmentContract, ClassroomGroupStatus, GetClassroomSeatStateInput,
+  GetClassroomSeatStateOutput, GetTermMinimumRequirementsInput, ReleaseClassroomSeatInput, ReserveClassroomSeatInput,
+  ReserveClassroomSeatOutput, TermMinimumRequirementsOutput, ValidateEnrollmentSelectionInput, ValidateEnrollmentSelectionOutput,
+} from '../modules/academic-catalog/facades/classroom-enrollment-contract';
+import type { TransactionContext } from '../shared/transaction-context';
 
-export interface SeededTeacherScope {
-  teacherId: string;
+interface ClassroomFixture {
   classroomGroupId: string;
-  subjectId: string;
+  courseId: string;
+  status: ClassroomGroupStatus;
+  maxCapacity: number;
+  enrolledCount: number;
+  version: number;
+  offerings: Record<string, { scheduleSlot: string; prerequisiteIds?: string[] }>;
 }
 
-export type AcademicCatalogFacadeCall =
-  | { method: 'getAttendanceMinimumThreshold'; input: GetAttendanceMinimumThresholdInput }
-  | { method: 'validateTeacherScope'; input: ValidateTeacherScopeInput };
+function catalogError(code: string): Error {
+  return Object.assign(new Error(code), { code });
+}
 
-export class StubAcademicCatalogFacade implements AcademicCatalogContract {
-  private readonly thresholds = new Map<string, number>();
-  private readonly teacherScopes: SeededTeacherScope[] = [];
-  private readonly calls: AcademicCatalogFacadeCall[] = [];
-  private injectedError: Error | null = null;
+export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnrollmentContract {
+  readonly selections: ValidateEnrollmentSelectionInput[] = [];
+  readonly seatReads: GetClassroomSeatStateInput[] = [];
+  readonly reserves: Array<{ input: ReserveClassroomSeatInput; transaction: TransactionContext | undefined }> = [];
+  readonly releases: Array<{ input: ReleaseClassroomSeatInput; transaction: TransactionContext | undefined }> = [];
+  readonly minimumReads: GetTermMinimumRequirementsInput[] = [];
+  private readonly classrooms = new Map<string, ClassroomFixture>();
+  private readonly courses = new Map<string, 'ACTIVE' | 'INACTIVE'>();
+  private readonly minimums = new Map<string, TermMinimumRequirementsOutput>();
+  private readonly commands = new Map<string, { type: 'reserve' | 'release'; target: string; result: ReserveClassroomSeatOutput }>();
+  private nextReleaseFailure: Error | undefined;
+  private nextReserveFailure: Error | undefined;
 
-  public seedMinimumThreshold(params: {
-    classroomGroupId?: string;
-    subjectId?: string;
-    minimumAttendancePercentage: number;
-  }): void {
-    const key = `${params.classroomGroupId ?? '*'}:${params.subjectId ?? '*'}`;
-    this.thresholds.set(key, params.minimumAttendancePercentage);
+  seedCourse(courseId: string, status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE'): this {
+    this.courses.set(courseId, status);
+    return this;
   }
 
-  public seedTeacherScope(scope: SeededTeacherScope): void {
-    this.teacherScopes.push({ ...scope });
+  seedClassroom(classroom: ClassroomFixture): this {
+    this.classrooms.set(classroom.classroomGroupId, structuredClone(classroom));
+    return this;
   }
 
-  public clear(): void {
-    this.thresholds.clear();
-    this.teacherScopes.length = 0;
-    this.calls.length = 0;
-    this.injectedError = null;
+  seedMinimums(classroomGroupId: string, sortKey: number, minimums: TermMinimumRequirementsOutput): this {
+    this.minimums.set(`${classroomGroupId}:${sortKey}`, structuredClone(minimums));
+    return this;
   }
 
-  public injectFailure(error: Error | null): void {
-    this.injectedError = error;
+  classroom(classroomGroupId: string): ClassroomFixture | undefined {
+    return structuredClone(this.classrooms.get(classroomGroupId));
   }
 
-  public getRecordedCalls(): readonly AcademicCatalogFacadeCall[] {
-    return this.calls.map((c) => ({ ...c, input: { ...c.input } }) as AcademicCatalogFacadeCall);
+  failNextReleaseWith(error: Error): this {
+    this.nextReleaseFailure = error;
+    return this;
   }
 
-  public async getAttendanceMinimumThreshold(
-    input: GetAttendanceMinimumThresholdInput,
-  ): Promise<GetAttendanceMinimumThresholdOutput> {
-    this.calls.push({ method: 'getAttendanceMinimumThreshold', input: { ...input } });
-    if (this.injectedError) {
-      throw this.injectedError;
+  failNextReserveWith(error: Error): this {
+    this.nextReserveFailure = error;
+    return this;
+  }
+
+  async validateEnrollmentSelection(input: ValidateEnrollmentSelectionInput): Promise<ValidateEnrollmentSelectionOutput> {
+    this.validateIds(input.studentId, input.courseId, input.classroomGroupId, input.correlationId,
+      ...input.subjectIds, ...(input.existingSubjectIds ?? []), ...(input.completedSubjectIds ?? []));
+    if (input.subjectIds.length === 0 || !Number.isInteger(input.sortKey) || input.sortKey < 1) throw new Error('Invalid enrollment selection');
+    this.selections.push(structuredClone(input));
+    const course = this.courses.get(input.courseId);
+    const room = this.classrooms.get(input.classroomGroupId);
+    const result = { availableSeats: room ? room.maxCapacity - room.enrolledCount : 0, classroomVersion: room?.version ?? 0 };
+    if (!course) return { ...result, isValid: false, failure: 'COURSE_NOT_FOUND', reasons: ['Course not found.'] };
+    if (!room || room.courseId !== input.courseId) {
+      return { ...result, isValid: false, failure: 'CLASSROOM_GROUP_NOT_FOUND', reasons: ['Classroom group not found.'] };
     }
+    if (course !== 'ACTIVE' || room.status !== 'OPEN' || result.availableSeats < 1) {
+      return { ...result, isValid: false, failure: 'UNAVAILABLE', reasons: ['Course or classroom group unavailable.'] };
+    }
+    const subjectIds = [...(input.existingSubjectIds ?? []), ...input.subjectIds];
+    const slots = new Set<string>();
+    const reasons: string[] = [];
+    for (const subjectId of subjectIds) {
+      const offering = room.offerings[subjectId];
+      if (!offering) {
+        reasons.push('Subject is not offered.');
+        continue;
+      }
+      if (slots.has(offering.scheduleSlot)) reasons.push('Schedule conflict.');
+      slots.add(offering.scheduleSlot);
+      if (input.subjectIds.includes(subjectId)
+        && offering.prerequisiteIds?.some((id) => !input.completedSubjectIds?.includes(id))) reasons.push('Prerequisite not completed.');
+    }
+    return { ...result, isValid: reasons.length === 0, failure: reasons.length ? 'INVALID_SUBJECTS' : null, reasons };
+  }
 
-    const specificKey = `${input.classroomGroupId ?? '*'}:${input.subjectId ?? '*'}`;
-    const bySubjectKey = `*:${input.subjectId ?? '*'}`;
-    const byGroupKey = `${input.classroomGroupId ?? '*'}:*`;
-    const defaultKey = '*:*';
-
-    const resolved =
-      this.thresholds.get(specificKey) ??
-      this.thresholds.get(bySubjectKey) ??
-      this.thresholds.get(byGroupKey) ??
-      this.thresholds.get(defaultKey) ??
-      DEFAULT_MINIMUM_ATTENDANCE_PERCENTAGE;
-
+  async getClassroomSeatState(input: GetClassroomSeatStateInput): Promise<GetClassroomSeatStateOutput> {
+    this.validateIds(input.classroomGroupId, input.correlationId);
+    this.seatReads.push({ ...input });
+    const room = this.classrooms.get(input.classroomGroupId);
     return {
-      minimumAttendancePercentage: resolved,
+      classroomStatus: room?.status ?? null, classroomVersion: room?.version ?? null,
+      availableSeats: room ? room.maxCapacity - room.enrolledCount : null,
     };
   }
 
-  public async validateTeacherScope(
-    input: ValidateTeacherScopeInput,
-  ): Promise<ValidateTeacherScopeOutput> {
-    this.calls.push({ method: 'validateTeacherScope', input: { ...input } });
-    if (this.injectedError) {
-      throw this.injectedError;
+  async reserveClassroomSeat(input: ReserveClassroomSeatInput, transaction?: TransactionContext): Promise<ReserveClassroomSeatOutput> {
+    this.validateSeatCommand(input);
+    if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) throw new Error('Invalid expectedVersion');
+    this.reserves.push({ input: { ...input }, transaction });
+    if (this.nextReserveFailure) {
+      const error = this.nextReserveFailure;
+      this.nextReserveFailure = undefined;
+      throw error;
     }
+    return this.updateSeat(input, 'reserve', input.allowInProgress === true);
+  }
 
-    const teacherAssignments = this.teacherScopes.filter((s) => s.teacherId === input.teacherId);
-    const allowedClassroomGroupIds = Array.from(
-      new Set(teacherAssignments.map((s) => s.classroomGroupId)),
-    );
-    const allowedSubjectIds = Array.from(new Set(teacherAssignments.map((s) => s.subjectId)));
-
-    if (teacherAssignments.length === 0) {
-      return {
-        hasAccess: false,
-        allowedClassroomGroupIds: [],
-        allowedSubjectIds: [],
-      };
+  async releaseClassroomSeat(input: ReleaseClassroomSeatInput, transaction?: TransactionContext): Promise<ReserveClassroomSeatOutput> {
+    this.validateSeatCommand(input);
+    this.releases.push({ input: { ...input }, transaction });
+    if (this.nextReleaseFailure) {
+      const error = this.nextReleaseFailure;
+      this.nextReleaseFailure = undefined;
+      throw error;
     }
+    return this.updateSeat(input, 'release');
+  }
 
-    const matchesFilter = teacherAssignments.some((s) => {
-      if (input.classroomGroupId && s.classroomGroupId !== input.classroomGroupId) {
-        return false;
-      }
-      if (input.subjectId && s.subjectId !== input.subjectId) {
-        return false;
-      }
-      return true;
-    });
+  async getTermMinimumRequirements(input: GetTermMinimumRequirementsInput): Promise<TermMinimumRequirementsOutput> {
+    this.validateIds(input.courseId, input.classroomGroupId, input.correlationId);
+    if (!Number.isInteger(input.sortKey) || input.sortKey < 1) throw new Error('Invalid sortKey');
+    this.minimumReads.push({ ...input });
+    if (this.classrooms.get(input.classroomGroupId)?.courseId !== input.courseId) {
+      throw catalogError('ACADEMIC_CATALOG_CLASSROOM_NOT_FOUND');
+    }
+    return structuredClone(this.minimums.get(`${input.classroomGroupId}:${input.sortKey}`)
+      ?? { minSubjects: null, minCredits: null, creditsBySubjectId: null });
+  }
 
-    return {
-      hasAccess: matchesFilter,
-      allowedClassroomGroupIds,
-      allowedSubjectIds,
-    };
+  private validateIds(...ids: string[]): void {
+    if (!ids.every(isUuid)) throw new Error('Expected UUID identifiers');
+  }
+
+  private validateSeatCommand(input: ReleaseClassroomSeatInput): void {
+    this.validateIds(input.classroomGroupId, input.enrollmentId, input.correlationId, input.idempotencyKey);
+    if (input.expectedVersion !== undefined && (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1)) {
+      throw new Error('Invalid expectedVersion');
+    }
+  }
+
+  private updateSeat(input: ReleaseClassroomSeatInput, type: 'reserve' | 'release', allowInProgress = false): ReserveClassroomSeatOutput {
+    const target = `${input.classroomGroupId}:${input.enrollmentId}`;
+    const previous = this.commands.get(input.idempotencyKey);
+    if (previous) {
+      if (previous.type !== type || previous.target !== target) throw catalogError('ACADEMIC_CATALOG_IDEMPOTENCY_KEY_CONFLICT');
+      return { ...previous.result };
+    }
+    const room = this.classrooms.get(input.classroomGroupId);
+    if (!room) throw catalogError('ACADEMIC_CATALOG_CLASSROOM_NOT_FOUND');
+    if (input.expectedVersion !== undefined && input.expectedVersion !== room.version) {
+      throw catalogError('ACADEMIC_CATALOG_OPTIMISTIC_LOCK_CONFLICT');
+    }
+    if (type === 'reserve') {
+      const open = room.status === 'OPEN' || (allowInProgress && room.status === 'IN_PROGRESS');
+      if (!open || this.courses.get(room.courseId) !== 'ACTIVE' || room.enrolledCount >= room.maxCapacity) {
+        throw catalogError('ACADEMIC_CATALOG_COURSE_OR_CLASSROOM_INVALID');
+      }
+      room.enrolledCount++;
+    } else if (room.enrolledCount > 0) {
+      room.enrolledCount--;
+    } else {
+      throw catalogError('ACADEMIC_CATALOG_COURSE_OR_CLASSROOM_INVALID');
+    }
+    room.version++;
+    const result = { classroomGroupId: room.classroomGroupId, enrolledCount: room.enrolledCount,
+      availableSeats: room.maxCapacity - room.enrolledCount, classroomVersion: room.version };
+    this.commands.set(input.idempotencyKey, { type, target, result });
+    return { ...result };
   }
 }

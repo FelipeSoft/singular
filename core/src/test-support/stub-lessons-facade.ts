@@ -1,107 +1,43 @@
-import {
-  LessonsContract,
-  ListTaughtLessonIdsForClassroomSubjectInput,
-  ListTaughtLessonIdsForClassroomSubjectOutput,
-  ValidateLessonForAttendanceInput,
-  ValidateLessonForAttendanceOutput,
-} from '../modules/lessons/facades/lessons-contract.js';
+import { validate as isUuid } from 'uuid';
+import type {
+  HasScheduledLessonsForEnrollmentInput, HasScheduledLessonsForEnrollmentOutput, LessonsEnrollmentContract,
+} from '../modules/lessons/facades/enrollment-lessons-contract';
+import { StubLessonsTeacherSchedule } from './stub-lessons-teacher-schedule';
 
-export interface SeededLessonForAttendance {
+interface LessonFixture {
   lessonId: string;
-  status: 'SCHEDULED' | 'TAUGHT' | 'CANCELED';
   classroomGroupId: string;
   subjectId: string;
-  teacherId: string;
-  scheduledFor: Date;
-  deletedAt?: Date | null;
+  status: 'SCHEDULED' | 'TAUGHT' | 'CANCELED';
 }
 
-export type LessonsFacadeCall =
-  | { method: 'validateLessonForAttendance'; input: ValidateLessonForAttendanceInput }
-  | {
-      method: 'listTaughtLessonIdsForClassroomSubject';
-      input: ListTaughtLessonIdsForClassroomSubjectInput;
-    };
+export class StubLessonsFacade extends StubLessonsTeacherSchedule implements LessonsEnrollmentContract {
+  readonly enrollmentCalls: HasScheduledLessonsForEnrollmentInput[] = [];
+  private readonly lessons = new Map<string, LessonFixture>();
+  private enrollmentFailure: Error | undefined;
 
-export class StubLessonsFacade implements LessonsContract {
-  private readonly lessons = new Map<string, SeededLessonForAttendance>();
-  private readonly calls: LessonsFacadeCall[] = [];
-  private injectedError: Error | null = null;
-
-  public seedLesson(lesson: SeededLessonForAttendance): void {
-    this.lessons.set(lesson.lessonId, {
-      ...lesson,
-      scheduledFor: new Date(lesson.scheduledFor),
-      deletedAt: lesson.deletedAt ? new Date(lesson.deletedAt) : null,
-    });
+  seedLesson(lesson: LessonFixture): this {
+    this.lessons.set(lesson.lessonId, { ...lesson });
+    return this;
   }
 
-  public clear(): void {
-    this.lessons.clear();
-    this.calls.length = 0;
-    this.injectedError = null;
+  failNextEnrollmentCallWith(error: Error): this {
+    this.enrollmentFailure = error;
+    return this;
   }
 
-  public injectFailure(error: Error | null): void {
-    this.injectedError = error;
-  }
-
-  public getRecordedCalls(): readonly LessonsFacadeCall[] {
-    return this.calls.map((c) => ({ ...c, input: { ...c.input } }) as LessonsFacadeCall);
-  }
-
-  public async validateLessonForAttendance(
-    input: ValidateLessonForAttendanceInput,
-  ): Promise<ValidateLessonForAttendanceOutput> {
-    this.calls.push({ method: 'validateLessonForAttendance', input: { ...input } });
-    if (this.injectedError) {
-      throw this.injectedError;
+  async hasScheduledLessonsForEnrollment(input: HasScheduledLessonsForEnrollmentInput): Promise<HasScheduledLessonsForEnrollmentOutput> {
+    if (input.subjectIds.length === 0 || ![input.enrollmentId, input.classroomGroupId, input.correlationId, ...input.subjectIds].every(isUuid)) {
+      throw new Error('Invalid enrollment lesson query');
     }
-
-    const lesson = this.lessons.get(input.lessonId);
-    if (!lesson || lesson.deletedAt) {
-      return {
-        exists: false,
-        isTaught: false,
-        status: null,
-        classroomGroupId: null,
-        subjectId: null,
-        teacherId: null,
-        scheduledFor: null,
-      };
+    this.enrollmentCalls.push(structuredClone(input));
+    if (this.enrollmentFailure) {
+      const failure = this.enrollmentFailure;
+      this.enrollmentFailure = undefined;
+      throw failure;
     }
-
-    return {
-      exists: true,
-      isTaught: lesson.status === 'TAUGHT',
-      status: lesson.status,
-      classroomGroupId: lesson.classroomGroupId,
-      subjectId: lesson.subjectId,
-      teacherId: lesson.teacherId,
-      scheduledFor: new Date(lesson.scheduledFor),
-    };
-  }
-
-  public async listTaughtLessonIdsForClassroomSubject(
-    input: ListTaughtLessonIdsForClassroomSubjectInput,
-  ): Promise<ListTaughtLessonIdsForClassroomSubjectOutput> {
-    this.calls.push({ method: 'listTaughtLessonIdsForClassroomSubject', input: { ...input } });
-    if (this.injectedError) {
-      throw this.injectedError;
-    }
-
-    const lessonIds: string[] = [];
-    for (const lesson of this.lessons.values()) {
-      if (
-        !lesson.deletedAt &&
-        lesson.status === 'TAUGHT' &&
-        lesson.classroomGroupId === input.classroomGroupId &&
-        lesson.subjectId === input.subjectId
-      ) {
-        lessonIds.push(lesson.lessonId);
-      }
-    }
-
-    return { lessonIds };
+    const scheduledLessonIds = [...this.lessons.values()].filter((lesson) => lesson.status === 'SCHEDULED'
+      && lesson.classroomGroupId === input.classroomGroupId && input.subjectIds.includes(lesson.subjectId)).map((lesson) => lesson.lessonId);
+    return { scheduledLessonIds, scheduledLessonCount: scheduledLessonIds.length, hasScheduledLessons: scheduledLessonIds.length > 0 };
   }
 }

@@ -19,6 +19,19 @@ import {
   type PeopleManagementContactsContract,
 } from './modules/attendance-tracking/models/services';
 import type { EnrollmentsContract } from './modules/enrollments/facades/enrollments-contract';
+import type { AcademicCatalogClassroomEnrollmentContract } from './modules/academic-catalog/facades/classroom-enrollment-contract';
+import type { AttendanceTrackingEnrollmentContract } from './modules/attendance-tracking/facades/enrollment-attendance-contract';
+import { EnrollmentsFacade } from './modules/enrollments/facades/enrollments-facade';
+import { EnrollmentsQueryFacade } from './modules/enrollments/facades/enrollments-query-facade';
+import { DrizzleORMEnrollmentRepository } from './modules/enrollments/models/repositories/drizzle-enrollment-repository';
+import {
+  ActivateEnrollmentService, AddEnrollmentSubjectService, ApproveEnrollmentLockRequestService, CancelEnrollmentLockRequestService,
+  CancelEnrollmentService, ConcludeEnrollmentService, CreateEnrollmentService, EnrollmentCommandService, GetEnrollmentService,
+  ListEnrollmentsService, LockEnrollmentService, ReactivateEnrollmentService, RejectEnrollmentLockRequestService,
+  RemoveEnrollmentSubjectService, RequestEnrollmentLockService, UpdateEnrollmentSubjectsService,
+} from './modules/enrollments/models/services';
+import type { LessonsEnrollmentContract } from './modules/lessons/facades/enrollment-lessons-contract';
+import type { PeopleManagementEnrollmentContract } from './modules/people-management/facades/enrollment-member-contract';
 import { IamFacade } from './modules/identity-access-management/facades/iam-facade';
 import { IamQueryFacade } from './modules/identity-access-management/facades/iam-query-facade';
 import { AccessTokenVerifier } from './modules/identity-access-management/facades/access-token-verifier';
@@ -35,6 +48,7 @@ import {
   UpdateCredentialsService,
 } from './modules/identity-access-management/models/services';
 import type { LessonsContract } from './modules/lessons/facades/lessons-contract';
+import type { LessonsTeacherScheduleLookup } from './modules/lessons/facades/teacher-schedule-contract';
 import type { PeopleManagementMemberLookup } from './modules/people-management/facades/member-lookup-contract';
 import type { AppConfig } from './shared/config';
 import type { DrizzleDatabase } from './shared/drizzle-transaction';
@@ -42,6 +56,13 @@ import { StubAcademicCatalogFacade } from './test-support/stub-academic-catalog-
 import { StubEnrollmentsFacade } from './test-support/stub-enrollments-facade';
 import { StubLessonsFacade } from './test-support/stub-lessons-facade';
 import { StubPeopleManagementFacade } from './test-support/stub-people-management-facade';
+
+export interface EnrollmentDependencies {
+  academicCatalog: AcademicCatalogClassroomEnrollmentContract;
+  attendanceTracking: AttendanceTrackingEnrollmentContract;
+  lessons: LessonsEnrollmentContract;
+  peopleManagement: PeopleManagementEnrollmentContract;
+}
 
 export interface BootstrapDependencies {
   config: AppConfig;
@@ -56,6 +77,9 @@ export interface BootstrapDependencies {
   enrollments?: EnrollmentsContract;
   academicCatalog?: AcademicCatalogContract;
   fileUpload?: FileUploadConsumerContract;
+  /** Facade de Lessons (stub que responde como a real até o BC Lessons existir, ADR-023/ADR-033). */
+  lessons: LessonsTeacherScheduleLookup;
+  enrollments: EnrollmentDependencies;
 }
 
 export interface Application {
@@ -79,6 +103,12 @@ function resolvePeopleManagementContacts(
     return candidate as PeopleManagementContactsContract;
   }
   return new StubPeopleManagementFacade();
+  enrollmentsFacade: EnrollmentsFacade;
+  enrollmentServices: {
+    addSubject: AddEnrollmentSubjectService;
+    removeSubject: RemoveEnrollmentSubjectService;
+    getEnrollment: GetEnrollmentService;
+  };
 }
 
 /**
@@ -105,7 +135,7 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
   const createUser = new CreateUserService(userRepository, iamQueryFacade);
   const authenticateUser = new AuthenticateUserService(userRepository, deps.peopleManagement, tokenSigner);
   const updateCredentials = new UpdateCredentialsService(userRepository, iamQueryFacade);
-  const inactivateUser = new InactivateUserService(userRepository);
+  const inactivateUser = new InactivateUserService(userRepository, deps.peopleManagement, deps.lessons);
   const activateUser = new ActivateUserService(userRepository);
   const listUsers = new ListUsersService(userRepository);
   const getCurrentUser = new GetCurrentUserService(userRepository, deps.peopleManagement);
@@ -172,11 +202,37 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
     peopleManagementFacade: peopleManagementContacts,
   });
 
+  const enrollmentRepository = new DrizzleORMEnrollmentRepository(db);
+  const enrollmentQuery = new EnrollmentsQueryFacade(enrollmentRepository);
+  const enrollmentCommands = new EnrollmentCommandService(enrollmentRepository);
+  const enrollmentsFacade = new EnrollmentsFacade(enrollmentRepository);
+  const { academicCatalog, attendanceTracking, lessons, peopleManagement } = deps.enrollments;
+  const updateSubjects = new UpdateEnrollmentSubjectsService(enrollmentCommands, enrollmentQuery, academicCatalog, attendanceTracking);
+  const enrollmentServices = {
+    addSubject: new AddEnrollmentSubjectService(updateSubjects),
+    removeSubject: new RemoveEnrollmentSubjectService(updateSubjects),
+    getEnrollment: new GetEnrollmentService(enrollmentRepository, peopleManagement),
+  };
+
   const app = await buildApp({
     logger: deps.logger,
     corsOrigins: config.corsOrigins,
     healthCheck: async () => {
       await db.execute(sql`select 1`);
+    },
+    enrollments: {
+      tokenVerifier, cookieName: config.cookie.name, updateSubjects,
+      createEnrollment: new CreateEnrollmentService(enrollmentRepository, enrollmentQuery, peopleManagement, academicCatalog),
+      activateEnrollment: new ActivateEnrollmentService(enrollmentCommands, academicCatalog),
+      lockEnrollment: new LockEnrollmentService(enrollmentCommands, academicCatalog),
+      reactivateEnrollment: new ReactivateEnrollmentService(enrollmentCommands, enrollmentRepository, academicCatalog),
+      cancelEnrollment: new CancelEnrollmentService(enrollmentCommands, academicCatalog),
+      concludeEnrollment: new ConcludeEnrollmentService(enrollmentCommands, lessons, attendanceTracking),
+      listEnrollments: new ListEnrollmentsService(enrollmentRepository, peopleManagement),
+      requestLock: new RequestEnrollmentLockService(enrollmentCommands),
+      cancelLockRequest: new CancelEnrollmentLockRequestService(enrollmentCommands),
+      approveLockRequest: new ApproveEnrollmentLockRequestService(enrollmentCommands, academicCatalog),
+      rejectLockRequest: new RejectEnrollmentLockRequestService(enrollmentCommands),
     },
     iam: {
       createUser,
@@ -205,5 +261,7 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
     iamFacade,
     attendanceTrackingFacade,
     attendanceQueryFacade,
+    enrollmentsFacade, 
+    enrollmentServices,
   };
 }

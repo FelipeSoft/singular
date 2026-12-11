@@ -522,6 +522,19 @@ describe('PATCH /api/v1/users/:userId/(inactivate|activate)', () => {
     expect((await h.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: target.email, password: PASSWORD } })).statusCode).toBe(200);
   });
 
+  it('422 IAM_USER_BLOCKING_FUTURE_LESSONS: professor com aulas futuras continua com acesso', async () => {
+    const coord = await asRole(UserRole.COORDINATOR);
+    const target = await h.seedUser('prof.aulas@sanquim.edu.br', UserRole.TEACHER);
+    const memberId = randomUUID();
+    h.people.seedMember({ memberId, userId: target.userId, fullName: 'Prof. Aulas', status: 'ACTIVE', role: 'TEACHER' });
+    h.lessons.seedScheduledLessons(memberId, [randomUUID()]);
+    const response = await h.call({ method: 'PATCH', url: `/api/v1/users/${target.userId}/inactivate`, cookie: coord.cookie });
+    expect(expectProblem(response, 422, 'IAM_USER_BLOCKING_FUTURE_LESSONS')['details']).toBe(
+      'The teacher has future SCHEDULED lessons without a replacement assigned.',
+    );
+    expect((await h.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: target.email, password: PASSWORD } })).statusCode).toBe(200);
+  });
+
   it('403 para STUDENT/TEACHER; ADMINISTRATIVE_STAFF não altera COORDINATOR', async () => {
     const student = await asRole(UserRole.STUDENT);
     const teacher = await asRole(UserRole.TEACHER);

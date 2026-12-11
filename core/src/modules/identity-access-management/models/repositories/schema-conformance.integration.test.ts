@@ -3,6 +3,17 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDatabase, type TestDatabase } from '../../../../test-support/test-database';
 
+<<<<<<< HEAD
+=======
+/**
+ * Cruza a migration gerada pelo Drizzle com o DDL de `specs/02-database-schema.md`:
+ * o DDL do `02` (somente o contexto IAM) é aplicado em um banco, a migration em outro,
+ * e os catálogos do PostgreSQL são comparados. As ÚNICAS diferenças permitidas são
+ * os desvios aprovados: constraints nomeadas (A7) e a coluna `details` (A4).
+ */
+
+// Caminho da spec: SPEC_SCHEMA_PATH (se definido) > layout do monorepo (core/ ao lado de ../../singular-specs) > ./specs.
+>>>>>>> 6209c5ea817e9173429e5289248717233c88e784
 const SPEC_CANDIDATES = [
   process.env.SPEC_SCHEMA_PATH,
   resolve(process.cwd(), '../../singular-specs/specs/02-database-schema.md'),
@@ -43,19 +54,19 @@ async function describeSchema(target: TestDatabase) {
     SELECT table_name, column_name, udt_name, data_type, is_nullable, column_default,
            character_maximum_length
       FROM information_schema.columns
-     WHERE table_schema = 'public'
+     WHERE table_schema = 'public' AND table_name IN ('users', 'iam_audit_events')
      ORDER BY table_name, column_name`);
 
   const constraints = await q(`
     SELECT c.conrelid::regclass::text AS table_name, c.contype, pg_get_constraintdef(c.oid) AS definition
       FROM pg_constraint c
-     WHERE c.connamespace = 'public'::regnamespace
+     WHERE c.conrelid IN ('users'::regclass, 'iam_audit_events'::regclass)
      ORDER BY 1, 2, 3`);
 
   const indexes = await q(`
     SELECT i.tablename AS table_name, i.indexname, i.indexdef
       FROM pg_indexes i
-     WHERE i.schemaname = 'public'
+     WHERE i.schemaname = 'public' AND i.tablename IN ('users', 'iam_audit_events')
        AND NOT EXISTS (
          SELECT 1 FROM pg_constraint c WHERE c.conindid = (quote_ident(i.schemaname)||'.'||quote_ident(i.indexname))::regclass
        )
@@ -64,13 +75,19 @@ async function describeSchema(target: TestDatabase) {
   const enums = await q(`
     SELECT t.typname, array_agg(e.enumlabel::text ORDER BY e.enumsortorder) AS labels
       FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid
+     WHERE t.typname IN ('user_role', 'user_status')
      GROUP BY t.typname ORDER BY 1`);
 
+<<<<<<< HEAD
   const constraintRows = await q(`
     SELECT c.conrelid::regclass::text AS table_name, c.conname
       FROM pg_constraint c
      WHERE c.connamespace = 'public'::regnamespace
      ORDER BY 2`);
+=======
+  const constraintNames = await q(`
+    SELECT conname FROM pg_constraint WHERE conrelid IN ('users'::regclass, 'iam_audit_events'::regclass) ORDER BY 1`);
+>>>>>>> 6209c5ea817e9173429e5289248717233c88e784
 
   return {
     columns: columns.filter((c) => IAM_TABLES.has(c.table_name as string)),
