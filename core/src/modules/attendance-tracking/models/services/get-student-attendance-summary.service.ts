@@ -139,7 +139,7 @@ export class GetStudentAttendanceSummaryService {
         ...(input.subjectId === undefined ? {} : { subjectId: input.subjectId }),
         correlationId: input.correlationId,
       });
-      if (!scope.hasAccess) {
+      if (!scope.isAuthorized) {
         throw new HttpProblemError(
           403,
           'FORBIDDEN',

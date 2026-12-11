@@ -1,10 +1,6 @@
 import type { TransactionContext } from '../../../../shared/transaction-context';
-import type {
-  AcademicCatalogLessonConsumerFacade,
-} from '../../../../test-support/stub-academic-catalog-facade';
-import type {
-  PeopleManagementTeacherValidationFacade,
-} from '../../../../test-support/stub-lessons-people-management-facade';
+import type { AcademicCatalogContract } from '../../../academic-catalog/facades/academic-catalog-operations-contract';
+import type { PeopleManagementTeacherValidation } from '../../../people-management/facades/teacher-validation-contract';
 import { HttpProblemError } from '../../../../shared/http/problem';
 import type { UserRole } from '../../../../shared/http/user-role';
 import type { LessonsQueryFacade } from '../../facades/lessons-query-facade';
@@ -60,8 +56,8 @@ export class ScheduleLessonService implements ScheduleLessonUseCase {
   constructor(
     private readonly lessonRepository: LessonRepository,
     private readonly lessonsQueryFacade: LessonsQueryFacade,
-    private readonly academicCatalogFacade: AcademicCatalogLessonConsumerFacade,
-    private readonly peopleManagementFacade: PeopleManagementTeacherValidationFacade,
+    private readonly academicCatalogFacade: Pick<AcademicCatalogContract, 'validateClassroomAndSubjectForLesson'>,
+    private readonly peopleManagementFacade: PeopleManagementTeacherValidation,
   ) {}
 
   async execute(input: ScheduleLessonInput): Promise<ScheduleLessonOutput> {

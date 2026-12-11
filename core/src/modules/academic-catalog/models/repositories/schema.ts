@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   foreignKey,
+  check,
   index,
   integer,
   jsonb,
@@ -59,6 +60,7 @@ export const subjects = pgTable(
     courseId: uuid('course_id').notNull(),
     name: varchar('name', { length: 200 }).notNull(),
     workloadHours: integer('workload_hours').notNull(),
+    credits: integer('credits'),
     sortKey: integer('sort_key').notNull(),
     prerequisiteSubjectIds: uuid('prerequisite_subject_ids')
       .array()
@@ -74,6 +76,7 @@ export const subjects = pgTable(
       foreignColumns: [courses.courseId],
     }).onDelete('restrict'),
     unique('uq_subjects_course_name').on(t.courseId, t.name),
+    check('ck_subjects_credits_nonnegative', sql`${t.credits} IS NULL OR ${t.credits} >= 0`),
     index('idx_subjects_course_sort_key').on(t.courseId, t.sortKey),
   ],
 );

@@ -230,9 +230,10 @@ describe('Academic Catalog HTTP integration (IT-AC-*)', () => {
       method: 'POST',
       url: `/api/v1/courses/${courseId}/subjects`,
       cookie: coordinatorCookie,
-      payload: { name: 'Algoritmos I', workloadHours: 60, sortKey: 1 },
+      payload: { name: 'Algoritmos I', workloadHours: 60, credits: null, sortKey: 1 },
     });
     expect(s1Res.statusCode).toBe(201);
+    expect(s1Res.json().subjects[0].credits).toBeNull();
     const s1Id: string = s1Res.json().subjects[0].subjectId;
 
     const s2Res = await harness.call({
@@ -242,12 +243,14 @@ describe('Academic Catalog HTTP integration (IT-AC-*)', () => {
       payload: {
         name: 'Algoritmos II',
         workloadHours: 80,
+        credits: 4,
         sortKey: 2,
         prerequisiteSubjectIds: [s1Id],
       },
     });
     expect(s2Res.statusCode).toBe(201);
     expect(s2Res.json().totalWorkloadHours).toBe(140);
+    expect(s2Res.json().subjects.find((s: { name: string }) => s.name === 'Algoritmos II').credits).toBe(4);
     const s2Id: string = s2Res.json().subjects.find(
       (s: { name: string }) => s.name === 'Algoritmos II',
     ).subjectId;

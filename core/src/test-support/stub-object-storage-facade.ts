@@ -1,20 +1,12 @@
-export interface CreateDownloadUrlInput {
-  objectKey: string;
-  expiresInSeconds: number;
-  downloadFileName?: string | null;
-  correlationId: string;
-}
+import type {
+  CreateLessonDownloadUrlInput,
+  CreateLessonDownloadUrlOutput,
+  ObjectStorageLessonConsumerContract,
+} from '../modules/lessons/facades/object-storage-contract';
 
-export interface CreateDownloadUrlOutput {
-  url: string;
-  expiresAt: Date;
-}
-
-export interface ObjectStorageLessonConsumerFacade {
-  createDownloadUrl(
-    input: CreateDownloadUrlInput,
-  ): Promise<CreateDownloadUrlOutput>;
-}
+export type CreateDownloadUrlInput = CreateLessonDownloadUrlInput;
+export type CreateDownloadUrlOutput = CreateLessonDownloadUrlOutput;
+export type ObjectStorageLessonConsumerFacade = ObjectStorageLessonConsumerContract;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

@@ -3,7 +3,6 @@ import type {
   AttendanceTrackingEnrollmentContract,
   EvaluateEnrollmentAttendanceClosureInput,
   EvaluateEnrollmentAttendanceClosureOutput,
-  SynchronizeEnrollmentSubjectsInput,
 } from '../modules/attendance-tracking/facades/enrollment-attendance-contract';
 import type { TransactionContext } from '../shared/transaction-context';
 
@@ -56,11 +55,6 @@ export class StubAttendanceTrackingFacade
   readonly initializeCalls: InitializeLessonAttendanceInput[] = [];
   readonly cancelCalls: CancelLessonAttendancePendenciesInput[] = [];
   readonly evaluations: EvaluateEnrollmentAttendanceClosureInput[] = [];
-  readonly synchronizations: Array<{
-    input: SynchronizeEnrollmentSubjectsInput;
-    transaction: TransactionContext | undefined;
-  }> = [];
-
   private readonly initializedByLesson = new Map<string, number>();
   private readonly canceledByLesson = new Map<string, number>();
   private readonly enrollments = new Map<string, Record<string, AttendanceFixture>>();
@@ -114,7 +108,6 @@ export class StubAttendanceTrackingFacade
     this.initializeCalls.length = 0;
     this.cancelCalls.length = 0;
     this.evaluations.length = 0;
-    this.synchronizations.length = 0;
     this.initializedByLesson.clear();
     this.canceledByLesson.clear();
     this.enrollments.clear();
@@ -208,26 +201,6 @@ export class StubAttendanceTrackingFacade
         (percentage) => percentage >= threshold,
       ),
     };
-  }
-
-  async synchronizeEnrollmentSubjects(
-    input: SynchronizeEnrollmentSubjectsInput,
-    transaction?: TransactionContext,
-  ): Promise<void> {
-    this.validateIds(
-      input.enrollmentId,
-      input.studentId,
-      input.classroomGroupId,
-      input.idempotencyKey,
-      input.correlationId,
-      ...input.previousSubjectIds,
-      ...input.subjectIds,
-    );
-    this.synchronizations.push({
-      input: structuredClone(input),
-      transaction,
-    });
-    this.consumeFailure();
   }
 
   private validateIds(...ids: string[]): void {

@@ -8,6 +8,8 @@ export interface CourseProps {
   courseId: string;
   name: string;
   description: string | null;
+  minSubjectsPerTerm?: number | null;
+  minCreditsPerTerm?: number | null;
   subjects: SubjectProps[];
   status: CourseStatus;
   createdAt: Date;
@@ -24,6 +26,8 @@ export class Course {
     courseId: string;
     name: string;
     description: string | null;
+    minSubjectsPerTerm: number | null;
+    minCreditsPerTerm: number | null;
     subjects: Map<string, Subject>;
     status: CourseStatus;
     createdAt: Date;
@@ -41,6 +45,8 @@ export class Course {
       courseId: props.courseId,
       name: props.name,
       description: props.description,
+      minSubjectsPerTerm: props.minSubjectsPerTerm ?? null,
+      minCreditsPerTerm: props.minCreditsPerTerm ?? null,
       subjects: subjectsMap,
       status: props.status,
       createdAt: new Date(props.createdAt.getTime()),
@@ -59,6 +65,8 @@ export class Course {
       courseId: uuidv7(),
       name: trimmedName,
       description: input.description ?? null,
+      minSubjectsPerTerm: null,
+      minCreditsPerTerm: null,
       subjects: [],
       status: 'ACTIVE',
       createdAt: now,
@@ -107,6 +115,7 @@ export class Course {
       courseId: this.props.courseId,
       name: trimmedName,
       workloadHours: input.workloadHours,
+      credits: input.credits ?? null,
       sortKey: input.sortKey,
       prerequisiteSubjectIds: prereqIds,
     });
@@ -201,6 +210,14 @@ export class Course {
     return this.props.description;
   }
 
+  public get minSubjectsPerTerm(): number | null {
+    return this.props.minSubjectsPerTerm;
+  }
+
+  public get minCreditsPerTerm(): number | null {
+    return this.props.minCreditsPerTerm;
+  }
+
   public get totalWorkloadHours(): number {
     let total = 0;
     for (const subject of this.props.subjects.values()) {
@@ -232,6 +249,8 @@ export class Course {
       courseId: this.props.courseId,
       name: this.props.name,
       description: this.props.description,
+      minSubjectsPerTerm: this.props.minSubjectsPerTerm,
+      minCreditsPerTerm: this.props.minCreditsPerTerm,
       subjects: Array.from(this.props.subjects.values()).map((subject) => subject.toSnapshot()),
       status: this.props.status,
       createdAt: new Date(this.props.createdAt.getTime()),

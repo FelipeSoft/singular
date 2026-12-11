@@ -3,7 +3,6 @@ import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createTestDatabase, type TestDatabase } from '../../../../test-support/test-database';
 import { StubAcademicCatalogFacade } from '../../../../test-support/stub-academic-catalog-facade';
-import { StubAttendanceTrackingFacade } from '../../../../test-support/stub-attendance-tracking-facade';
 import { EnrollmentsQueryFacade } from '../../facades/enrollments-query-facade';
 import { Enrollment } from '../domain/enrollment';
 import { DrizzleORMEnrollmentRepository } from '../repositories/drizzle-enrollment-repository';
@@ -18,8 +17,7 @@ it('IT-FAC-06 e IT-FAC-07 validam adição e remoção individuais contra o hist
   const query = new EnrollmentsQueryFacade(repository);
   const commands = new EnrollmentCommandService(repository);
   const academicCatalog = new StubAcademicCatalogFacade();
-  const attendanceTracking = new StubAttendanceTrackingFacade();
-  const update = new UpdateEnrollmentSubjectsService(commands, query, academicCatalog, attendanceTracking);
+  const update = new UpdateEnrollmentSubjectsService(commands, query, academicCatalog);
   const add = new AddEnrollmentSubjectService(update);
   const remove = new RemoveEnrollmentSubjectService(update);
   const studentId = uuidv7();
@@ -48,5 +46,5 @@ it('IT-FAC-06 e IT-FAC-07 validam adição e remoção individuais contra o hist
   await expect(remove.execute({ ...input, idempotencyKey: randomUUID() })).resolves.toMatchObject({ subjectIds: [first] });
   await expect(remove.execute({ ...input, subjectId: first, idempotencyKey: randomUUID() }))
     .rejects.toMatchObject({ code: 'ENROLLMENT_SUBJECTS_VALIDATION_FAILED' });
-  expect(attendanceTracking.synchronizations).toHaveLength(0);
 });
+

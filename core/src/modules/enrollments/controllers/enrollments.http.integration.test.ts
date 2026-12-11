@@ -302,7 +302,7 @@ describe('HTTP de matrículas', () => {
     expect((await harness.call({ method: 'GET', url: `${prefix}/${mine}`, cookie: student })).statusCode).toBe(404);
   });
 
-  it('IT-FAC-07 e IT-FAC-30 aplicam o conjunto final, os mínimos e a sincronização na transação', async () => {
+  it('IT-FAC-07 aplica o conjunto final e os mínimos sem alterar o histórico de frequência', async () => {
     const room = classroom();
     const id = await active({ ...room.payload, subjectIds: [room.first, room.second] });
     const change = (subjectIds: string[], key = randomUUID()) => harness.call({
@@ -317,25 +317,14 @@ describe('HTTP de matrículas', () => {
     expect((await change([room.first, room.conflict])).statusCode).toBe(422);
     expect((await change([])).statusCode).toBe(400);
     const key = randomUUID();
-    harness.attendanceTracking.failNextCallWith(new Error('failed synchronization'));
-    expect((await change([room.conflict, room.second], key)).statusCode).toBe(500);
-    expect(await state(id)).toMatchObject({ subjectIds: [room.first, room.second] });
-    expect(await audit(key)).toHaveLength(0);
-
     expect((await change([room.conflict, room.second], key)).statusCode).toBe(204);
     expect((await change([room.conflict, room.second], key)).statusCode).toBe(204);
     expect(await state(id)).toMatchObject({ subjectIds: [room.conflict, room.second] });
     expect(await audit(key)).toEqual([expect.objectContaining({ eventType: 'EnrollmentSubjectsUpdated' })]);
-    const outputs = harness.attendanceTracking.synchronizations.filter((entry) => entry.input.idempotencyKey === key);
-    expect(outputs).toHaveLength(2);
-    expect(outputs[1]).toMatchObject({ input: { previousSubjectIds: [room.first, room.second], subjectIds: [room.conflict, room.second] },
-      transaction: expect.anything() });
-    const count = harness.attendanceTracking.synchronizations.length;
     expect((await change([room.conflict, room.second])).statusCode).toBe(204);
     const pending = await createPending({ ...room.payload, studentId: otherStudentId });
     expect((await harness.call({ method: 'PUT', url: `${prefix}/${pending}/subjects`, cookie: staff, payload: { subjectIds: [room.second] } }))
       .statusCode).toBe(204);
-    expect(harness.attendanceTracking.synchronizations).toHaveLength(count);
   });
 
   it('IT-FAC-01 e IT-FAC-10 mapeiam conflito de versão e reativam apenas turma elegível', async () => {

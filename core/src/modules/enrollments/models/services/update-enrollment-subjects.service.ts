@@ -1,5 +1,4 @@
 import type { AcademicCatalogClassroomEnrollmentContract } from '../../../academic-catalog/facades/classroom-enrollment-contract';
-import type { AttendanceTrackingEnrollmentContract } from '../../../attendance-tracking/facades/enrollment-attendance-contract';
 import type { TransactionContext } from '../../../../shared/transaction-context';
 import type { EnrollmentsQueryFacade } from '../../facades/enrollments-query-facade';
 import type { Enrollment } from '../domain/enrollment';
@@ -28,8 +27,7 @@ const subjectEvents: Record<SubjectCommand, EnrollmentEventType> = {
 export class UpdateEnrollmentSubjectsService {
   constructor(private readonly commands: EnrollmentCommandService,
     private readonly query: EnrollmentsQueryFacade,
-    private readonly academicCatalogFacade: Pick<AcademicCatalogClassroomEnrollmentContract, 'validateEnrollmentSelection' | 'getTermMinimumRequirements'>,
-    private readonly attendanceTrackingFacade: Pick<AttendanceTrackingEnrollmentContract, 'synchronizeEnrollmentSubjects'>) {}
+    private readonly academicCatalogFacade: Pick<AcademicCatalogClassroomEnrollmentContract, 'validateEnrollmentSelection' | 'getTermMinimumRequirements'>) {}
 
   execute(input: UpdateEnrollmentSubjectsInput, transaction?: TransactionContext): Promise<EnrollmentSubjectsOutput> {
     return this.change(input, 'update-subjects', (enrollment) => enrollment.replaceSubjects(input.subjectIds), transaction);
@@ -41,17 +39,14 @@ export class UpdateEnrollmentSubjectsService {
     change: (enrollment: Enrollment) => void,
     transaction?: TransactionContext,
   ): Promise<EnrollmentSubjectsOutput> {
-    let before: string[] = [];
-    let changed = false;
     const { snapshot } = await this.commands.execute(input, {
       commandType, primaryEvent: subjectEvents[commandType],
       update: async (enrollment, tx) => {
-        before = enrollment.subjectIds;
+        const before = enrollment.subjectIds;
         change(enrollment);
         const after = enrollment.subjectIds;
         const added = after.filter((id) => !before.includes(id));
         const removed = before.some((id) => !after.includes(id));
-        changed = added.length > 0 || removed;
         const { studentId, courseId, classroomGroupId, sortKey } = enrollment;
         const { correlationId } = input;
         if (added.length > 0) {
@@ -64,14 +59,6 @@ export class UpdateEnrollmentSubjectsService {
         if (removed) {
           await this.validateMinimums(enrollment, correlationId);
         }
-      },
-      afterSave: async (enrollment, tx) => {
-        if (enrollment.status !== 'ACTIVE' || !changed) return;
-        await this.attendanceTrackingFacade.synchronizeEnrollmentSubjects({
-          enrollmentId: enrollment.enrollmentId, studentId: enrollment.studentId, classroomGroupId: enrollment.classroomGroupId,
-          previousSubjectIds: before, subjectIds: enrollment.subjectIds, idempotencyKey: input.idempotencyKey,
-          correlationId: input.correlationId,
-        }, tx);
       },
     }, transaction);
     return { enrollmentId: snapshot.enrollmentId, subjectIds: snapshot.subjectIds };

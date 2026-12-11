@@ -19,6 +19,13 @@ import type {
   ValidateEnrollmentSelectionInput,
   ValidateEnrollmentSelectionOutput,
 } from '../modules/academic-catalog/facades/classroom-enrollment-contract';
+import type {
+  AcademicCatalogContract as AcademicCatalogOperationsContract,
+  ValidateClassroomAndSubjectForLessonInput,
+  ValidateClassroomAndSubjectForLessonOutput,
+  ValidateTeacherScopeInput as LessonTeacherScopeInput,
+  ValidateTeacherScopeOutput as LessonTeacherScopeOutput,
+} from '../modules/academic-catalog/facades/academic-catalog-operations-contract';
 import type { TransactionContext } from '../shared/transaction-context';
 
 interface ClassroomFixture {
@@ -168,6 +175,8 @@ export class StubAcademicCatalogFacade
         this.attendanceMinimums.get(subjectKey) ??
         this.attendanceMinimums.get('*:*') ??
         75,
+      sourceScope: 'DEFAULT',
+      notes: null,
     };
   }
 
@@ -190,13 +199,14 @@ export class StubAcademicCatalogFacade
           scope.subjectId?.toLowerCase() === input.subjectId.toLowerCase()),
     );
     return {
-      hasAccess: matches.length > 0,
+      isAuthorized: matches.length > 0,
       allowedClassroomGroupIds: [
         ...new Set(matches.flatMap((scope) => scope.classroomGroupId ? [scope.classroomGroupId] : [])),
       ],
       allowedSubjectIds: [
         ...new Set(matches.flatMap((scope) => scope.subjectId ? [scope.subjectId] : [])),
       ],
+      reason: matches.length > 0 ? null : 'Teacher is not assigned to the requested scope',
     };
   }
 
@@ -398,36 +408,16 @@ export class StubAcademicCatalogFacade
   }
 }
 
-export interface ValidateClassroomAndSubjectForLessonInput {
-  classroomGroupId: string;
-  subjectId: string;
-  teacherId: string;
-  correlationId: string;
-}
+export type {
+  ValidateClassroomAndSubjectForLessonInput,
+  ValidateClassroomAndSubjectForLessonOutput,
+  LessonTeacherScopeInput,
+  LessonTeacherScopeOutput,
+};
 
-export interface ValidateClassroomAndSubjectForLessonOutput {
-  isValid: boolean;
-  classroomStatus?: string;
-  isTeacherAssigned?: boolean;
-  reasons?: string[];
-}
-
-export interface LessonTeacherScopeInput {
-  teacherId: string;
-  classroomGroupId?: string | null;
-  subjectId?: string | null;
-  correlationId: string;
-  classroomGroupIds?: string[];
-  subjectIds?: string[];
-}
-
-export interface LessonTeacherScopeOutput {
-  isValid: boolean;
-  allowedClassroomGroupIds?: string[];
-  allowedSubjectIds?: string[];
-}
-
-export class AcademicCatalogLessonConsumerFacade {
+export class AcademicCatalogLessonConsumerFacade
+  implements Pick<AcademicCatalogOperationsContract, 'validateClassroomAndSubjectForLesson' | 'validateTeacherScope'>
+{
   private readonly lessonOfferings = new Map<
     string,
     {
@@ -480,13 +470,15 @@ export class AcademicCatalogLessonConsumerFacade {
         isValid: true,
         classroomStatus: 'OPEN',
         isTeacherAssigned: true,
+        assignedTeacherId: input.teacherId ?? null,
         reasons: [],
       };
     }
     const teacherMatches =
-      entry.assignedTeacherId === null || entry.assignedTeacherId === 'assigned-teacher'
-        ? entry.assignedTeacherId !== null
-        : entry.assignedTeacherId === input.teacherId;
+      input.teacherId === undefined || input.teacherId === null
+        ? true
+        : entry.assignedTeacherId === 'assigned-teacher' ||
+          entry.assignedTeacherId === input.teacherId;
     const isValid =
       entry.isValid ??
       (entry.classroomStatus !== 'CLOSED' &&
@@ -496,6 +488,9 @@ export class AcademicCatalogLessonConsumerFacade {
       isValid,
       classroomStatus: entry.classroomStatus,
       isTeacherAssigned: teacherMatches,
+      assignedTeacherId: entry.assignedTeacherId === 'assigned-teacher'
+        ? input.teacherId ?? null
+        : entry.assignedTeacherId,
       reasons: entry.reasons ? [...entry.reasons] : [],
     };
   }
@@ -517,13 +512,16 @@ export class AcademicCatalogLessonConsumerFacade {
           scope.subjectId?.toLowerCase() === input.subjectId.toLowerCase()),
     );
     return {
-      isValid: matches.length > 0 || this.teacherScopes.length === 0,
+      isAuthorized: matches.length > 0 || this.teacherScopes.length === 0,
       allowedClassroomGroupIds: [
         ...new Set(matches.flatMap((scope) => scope.classroomGroupId ? [scope.classroomGroupId] : [])),
       ],
       allowedSubjectIds: [
         ...new Set(matches.flatMap((scope) => scope.subjectId ? [scope.subjectId] : [])),
       ],
+      reason: matches.length > 0 || this.teacherScopes.length === 0
+        ? null
+        : 'Teacher is not assigned to the requested scope',
     };
   }
 }
