@@ -42,6 +42,7 @@ declare module 'fastify' {
 }
 
 export interface AttendanceTrackingControllerDeps {
+  authenticate?: (request: FastifyRequest) => Promise<void>;
   recordAttendanceService: RecordAttendanceService;
   updateAttendanceService: UpdateAttendanceService;
   requestAbsenceJustificationService: RequestAbsenceJustificationService;
@@ -84,6 +85,7 @@ export function createAttendanceTrackingController(
   deps: AttendanceTrackingControllerDeps,
 ): FastifyPluginAsync {
   const getNow = deps.now ?? (() => new Date());
+  const authPreHandler = deps.authenticate ? [deps.authenticate] : [];
 
   return async function attendanceTrackingRoutes(fastify: FastifyInstance): Promise<void> {
     // 1. Registrar Frequência da Aula (Chamada)
@@ -94,6 +96,7 @@ export function createAttendanceTrackingController(
       '/api/v1/lessons/:lessonId/attendances',
       {
         preHandler: [
+          ...authPreHandler,
           requireRoles(
             ['TEACHER', 'ADMINISTRATIVE_STAFF', 'COORDINATOR'],
             'You do not have permission to record lesson attendances.',
@@ -134,6 +137,7 @@ export function createAttendanceTrackingController(
       '/api/v1/attendances/:attendanceId',
       {
         preHandler: [
+          ...authPreHandler,
           requireRoles(
             ['TEACHER', 'COORDINATOR'],
             'You do not have permission to update attendance records.',
@@ -174,6 +178,7 @@ export function createAttendanceTrackingController(
       '/api/v1/attendances/:attendanceId/justifications',
       {
         preHandler: [
+          ...authPreHandler,
           requireRoles(
             ['STUDENT', 'ADMINISTRATIVE_STAFF', 'COORDINATOR'],
             'You do not have permission to request absence justifications.',
@@ -211,6 +216,7 @@ export function createAttendanceTrackingController(
       '/api/v1/absence-justifications/:absenceJustificationId/approve',
       {
         preHandler: [
+          ...authPreHandler,
           requireRoles(
             ['ADMINISTRATIVE_STAFF', 'COORDINATOR'],
             'You do not have permission to approve absence justifications.',
@@ -245,6 +251,7 @@ export function createAttendanceTrackingController(
       '/api/v1/absence-justifications/:absenceJustificationId/reject',
       {
         preHandler: [
+          ...authPreHandler,
           requireRoles(
             ['ADMINISTRATIVE_STAFF', 'COORDINATOR'],
             'You do not have permission to reject absence justifications.',
@@ -286,6 +293,7 @@ export function createAttendanceTrackingController(
       '/api/v1/attendances',
       {
         preHandler: [
+          ...authPreHandler,
           requireRoles(
             ['STUDENT', 'TEACHER', 'ADMINISTRATIVE_STAFF', 'COORDINATOR'],
             'You do not have permission to list attendances.',
@@ -344,6 +352,7 @@ export function createAttendanceTrackingController(
       '/api/v1/absence-justifications',
       {
         preHandler: [
+          ...authPreHandler,
           requireRoles(
             ['ADMINISTRATIVE_STAFF', 'COORDINATOR', 'STUDENT'],
             'You do not have permission to list absence justifications.',

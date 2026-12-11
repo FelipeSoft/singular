@@ -3,6 +3,9 @@ import { ErrorState } from './design-system/States'
 import { FullScreenSpinner } from './design-system/Spinner'
 import { AppShell } from './layout/AppShell'
 import { ALL_MENU_ITEMS } from './layout/menu'
+import { AbsenceJustificationPage } from './attendance/pages/AbsenceJustificationPage'
+import { AttendanceRollCallPage } from './attendance/pages/AttendanceRollCallPage'
+import { AttendanceTrackingPage } from './attendance/pages/AttendanceTrackingPage'
 import { HomePage } from './pages/home/HomePage'
 import { LoginPage } from './pages/login/LoginPage'
 import { SettingsPage } from './pages/settings/SettingsPage'
@@ -14,7 +17,13 @@ import { ALL_ROLES, MANAGER_ROLES } from './session/roles'
 import { useSession } from './session/session-context'
 
 /** Telas já construídas; o resto do menu (spec 05 §5.2) cai no PlaceholderPage. */
-const BUILT = new Set(['/', '/usuarios'])
+const BUILT = new Set([
+  '/',
+  '/usuarios',
+  '/frequencia/chamada',
+  '/frequencia/acompanhamento',
+  '/frequencia/justificar',
+])
 
 export default function App() {
   const { state, retry } = useSession()
@@ -53,6 +62,30 @@ export default function App() {
           element={
             <RequireRole roles={ALL_ROLES}>
               <SettingsPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="frequencia/chamada"
+          element={
+            <RequireRole roles={['TEACHER', 'COORDINATOR']}>
+              <AttendanceRollCallPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="frequencia/acompanhamento"
+          element={
+            <RequireRole roles={ALL_ROLES}>
+              <AttendanceTrackingPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="frequencia/justificar"
+          element={
+            <RequireRole roles={['STUDENT']}>
+              <AbsenceJustificationPage />
             </RequireRole>
           }
         />

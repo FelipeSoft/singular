@@ -4,6 +4,8 @@ import { getCurrentSession, login, logout } from '../api/auth'
 import { SessionContext, type SessionContextValue, type SessionState } from './session-context'
 
 const MAX_TIMEOUT_MS = 2_147_483_647
+/** Margem de tolerância para pequenas diferenças de relógio entre navegador e servidor. */
+const CLOCK_SKEW_TOLERANCE_MS = 5_000
 
 /**
  * Sessão (spec 05 §4): `GET /auth/me` ao abrir, login seguido de `/auth/me`, logout com chave de
@@ -13,6 +15,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SessionState>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const logoutKey = useRef<string | null>(null)
+  const signingInRef = useRef(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -20,32 +23,52 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .then((session) => setState({ status: 'authenticated', session }))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
-        if (error instanceof ApiError && error.status === 401) setState({ status: 'anonymous', reason: 'initial' })
-        else setState({ status: 'error', error: error instanceof ApiError ? error : new ApiError({ status: 0, code: 'UNEXPECTED_ERROR' }) })
+        if (error instanceof ApiError && error.status === 401) {
+          setState((prev) => (prev.status === 'authenticated' ? prev : { status: 'anonymous', reason: 'initial' }))
+        } else {
+          setState({
+            status: 'error',
+            error: error instanceof ApiError ? error : new ApiError({ status: 0, code: 'UNEXPECTED_ERROR' }),
+          })
+        }
       })
     return () => controller.abort()
   }, [attempt])
 
   useEffect(() => {
-    onUnauthorized(() => setState((prev) => (prev.status === 'authenticated' ? { status: 'anonymous', reason: 'expired' } : prev)))
+    onUnauthorized(() => {
+      if (signingInRef.current) return
+      setState((prev) => (prev.status === 'authenticated' ? { status: 'anonymous', reason: 'expired' } : prev))
+    })
     return () => onUnauthorized(null)
   }, [])
 
   const expiresAt = state.status === 'authenticated' ? state.session.expiresAt : null
   useEffect(() => {
     if (!expiresAt) return
-    const remaining = new Date(expiresAt).getTime() - Date.now()
-    const timer = window.setTimeout(
-      () => setState({ status: 'anonymous', reason: 'expired' }),
-      Math.min(Math.max(remaining, 0), MAX_TIMEOUT_MS),
-    )
+    const parsedTime = new Date(expiresAt).getTime()
+    if (Number.isNaN(parsedTime)) return
+
+    const remaining = parsedTime - Date.now()
+    // Se o relógio local estiver levemente adiantado em relação ao servidor, não derruba a sessão imediatamente.
+    if (remaining <= -CLOCK_SKEW_TOLERANCE_MS) return
+
+    const delay = Math.min(Math.max(remaining, 1_000), MAX_TIMEOUT_MS)
+    const timer = window.setTimeout(() => {
+      setState((prev) => (prev.status === 'authenticated' ? { status: 'anonymous', reason: 'expired' } : prev))
+    }, delay)
     return () => window.clearTimeout(timer)
   }, [expiresAt])
 
   const signIn = useCallback(async (email: string, password: string) => {
-    await login(email, password)
-    const session = await getCurrentSession()
-    setState({ status: 'authenticated', session })
+    signingInRef.current = true
+    try {
+      await login(email, password)
+      const session = await getCurrentSession()
+      setState({ status: 'authenticated', session })
+    } finally {
+      signingInRef.current = false
+    }
   }, [])
 
   const signOut = useCallback(async () => {
