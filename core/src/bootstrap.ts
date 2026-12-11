@@ -38,7 +38,6 @@ import type { LessonsContract } from './modules/lessons/facades/lessons-contract
 import type { PeopleManagementMemberLookup } from './modules/people-management/facades/member-lookup-contract';
 import type { AppConfig } from './shared/config';
 import type { DrizzleDatabase } from './shared/drizzle-transaction';
-import { createAuthenticator } from './shared/http/auth';
 import { StubAcademicCatalogFacade } from './test-support/stub-academic-catalog-facade';
 import { StubEnrollmentsFacade } from './test-support/stub-enrollments-facade';
 import { StubLessonsFacade } from './test-support/stub-lessons-facade';
@@ -98,7 +97,6 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
   };
   const tokenSigner = new TokenSignerFacade(tokenConfig);
   const tokenVerifier = new AccessTokenVerifier(tokenConfig);
-  const authenticate = createAuthenticator(tokenVerifier, config.cookie.name);
 
   // --- Identity & Access Management ---
   const userRepository = new DrizzleORMUserRepository(db);
@@ -192,7 +190,6 @@ export async function bootstrap(deps: BootstrapDependencies): Promise<Applicatio
       cookie: config.cookie,
     },
     attendanceTracking: {
-      authenticate,
       recordAttendanceService,
       updateAttendanceService,
       requestAbsenceJustificationService,
