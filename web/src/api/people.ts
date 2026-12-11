@@ -8,6 +8,14 @@ export type MemberAffiliationType = z.infer<typeof memberAffiliationTypeSchema>
 export const memberStatusSchema = z.enum(['ACTIVE', 'INACTIVE'])
 export type MemberStatus = z.infer<typeof memberStatusSchema>
 
+export const linkableUserSchema = z.object({
+  userId: z.string(),
+  email: z.string(),
+  role: memberAffiliationTypeSchema,
+  status: memberStatusSchema,
+})
+export type LinkableUser = z.infer<typeof linkableUserSchema>
+
 export const memberSchema = z.object({
   memberId: z.string(),
   userId: z.string().nullable(),
@@ -61,10 +69,20 @@ export interface ListMembersQuery {
 }
 
 const memberPageSchema = paginated(memberListItemSchema)
+const linkableUserPageSchema = paginated(linkableUserSchema)
 
 export async function listMembers(query: ListMembersQuery, signal?: AbortSignal) {
   const { data } = await http.get('/members', { params: query, signal })
   return parseResponse(memberPageSchema, data)
+}
+
+export async function listLinkableUsers(
+  memberId: string,
+  query: { page?: number; limit?: number; search: string },
+  signal?: AbortSignal,
+) {
+  const { data } = await http.get(`/members/${memberId}/linkable-users`, { params: query, signal })
+  return parseResponse(linkableUserPageSchema, data)
 }
 
 export type RegisterMemberInput = Pick<

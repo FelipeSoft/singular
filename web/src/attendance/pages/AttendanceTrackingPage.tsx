@@ -23,7 +23,6 @@ import { Select, type SelectOption } from '../../design-system/Select'
 import { EmptyState, ErrorState } from '../../design-system/States'
 import { StatusBadge } from '../../design-system/StatusBadge'
 import { Table, type Column } from '../../design-system/Table'
-import { TextField } from '../../design-system/TextField'
 import { Textarea } from '../../design-system/Textarea'
 import { useToast } from '../../design-system/toast-context'
 import { apiFieldErrors, errorMessage, zodFieldErrors, type FieldErrors } from '../../design-system/form-errors'
@@ -50,28 +49,24 @@ const RECTIFY_STATUS_OPTIONS: SelectOption[] = [
 ]
 
 interface FiltersState {
-  memberId: string
-  classroomGroupId: string
-  subjectId: string
-  lessonId: string
   status: string
 }
 
-const EMPTY_FILTERS: FiltersState = {
-  memberId: '',
-  classroomGroupId: '',
-  subjectId: '',
-  lessonId: '',
-  status: '',
-}
+const EMPTY_FILTERS: FiltersState = { status: '' }
 
-export function AttendanceTrackingPage() {
+export function AttendanceTrackingPage({
+  lessonId,
+  showHeader = true,
+}: {
+  lessonId?: string
+  showHeader?: boolean
+}) {
   const user = useCurrentUser()
   const toast = useToast()
   const { keyFor, reset: resetIdempotency } = useIdempotencyKey()
 
   const isStudent = user.role === 'STUDENT'
-  const canRectify = user.role === 'TEACHER' || user.role === 'COORDINATOR'
+  const canRectify = Boolean(lessonId) && (user.role === 'TEACHER' || user.role === 'COORDINATOR')
   const ownMemberId = isStudent ? (user.memberId ?? '') : ''
 
   const [draftFilters, setDraftFilters] = useState<FiltersState>(EMPTY_FILTERS)
@@ -83,6 +78,7 @@ export function AttendanceTrackingPage() {
   const [meta, setMeta] = useState<PaginationMeta>({ page: 1, limit: 20, total: 0 })
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<ApiError | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
 
   const [rectifyingRow, setRectifyingRow] = useState<AttendanceListItem | null>(null)
   const [rectifyStatus, setRectifyStatus] = useState<EditableAttendanceStatus>('PRESENT')
@@ -93,17 +89,13 @@ export function AttendanceTrackingPage() {
 
   const fetchAttendances = useCallback(
     async (targetPage: number, filters: FiltersState, signal?: AbortSignal) => {
-      setLoading(true)
-      setLoadError(null)
       try {
         const res = await listAttendances(
           {
             page: targetPage,
             limit: 20,
-            memberId: isStudent ? ownMemberId || undefined : filters.memberId.trim() || undefined,
-            classroomGroupId: filters.classroomGroupId.trim() || undefined,
-            subjectId: filters.subjectId.trim() || undefined,
-            lessonId: filters.lessonId.trim() || undefined,
+            memberId: isStudent ? ownMemberId || undefined : undefined,
+            lessonId,
             status: (filters.status as AttendanceStatus) || undefined,
           },
           signal,
@@ -119,14 +111,16 @@ export function AttendanceTrackingPage() {
         setLoading(false)
       }
     },
-    [isStudent, ownMemberId],
+    [isStudent, lessonId, ownMemberId],
   )
 
   useEffect(() => {
     const controller = new AbortController()
+    // The request updates view state only after the network response settles.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchAttendances(page, appliedFilters, controller.signal)
     return () => controller.abort()
-  }, [page, appliedFilters, fetchAttendances])
+  }, [page, appliedFilters, fetchAttendances, reloadToken])
 
   const openRectifyDialog = (row: AttendanceListItem) => {
     resetIdempotency()
@@ -165,6 +159,8 @@ export function AttendanceTrackingPage() {
       resetIdempotency()
       setRectifyingRow(null)
       toast.show('Frequência retificada com sucesso.', 'success')
+      setLoading(true)
+      setLoadError(null)
       await fetchAttendances(page, appliedFilters)
     } catch (err) {
       const apiErr = err instanceof ApiError ? err : new ApiError({ status: 0, code: 'UNEXPECTED_ERROR' })
@@ -184,18 +180,13 @@ export function AttendanceTrackingPage() {
             header: 'Aluno',
             render: (row: AttendanceListItem) => (
               <div className="flex flex-col">
-                <span className="font-medium text-text">{row.student?.fullName ?? row.memberId}</span>
+                <span className="font-medium text-text">{row.student?.fullName ?? 'Aluno não encontrado'}</span>
                 {row.student?.email && <span className="text-caption text-text-muted">{row.student.email}</span>}
               </div>
             ),
           },
         ]
       : []),
-    {
-      key: 'lessonId',
-      header: 'Aula',
-      render: (row) => <span className="font-mono text-caption text-text-muted">{row.lessonId}</span>,
-    },
     {
       key: 'recordedAt',
       header: 'Atualizado em',
@@ -217,7 +208,7 @@ export function AttendanceTrackingPage() {
             className: 'w-24 text-right',
             render: (row: AttendanceListItem) => (
               <IconButton
-                label={`Retificar frequência de ${row.student?.fullName ?? row.memberId}`}
+                label={`Retificar frequência de ${row.student?.fullName ?? 'Aluno não encontrado'}`}
                 disabled={row.status === 'EXCUSED_ABSENCE'}
                 onClick={() => openRectifyDialog(row)}
               >
@@ -231,10 +222,11 @@ export function AttendanceTrackingPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Frequência"
-        trail={['Acompanhamento']}
-        actions={
+      {showHeader && (
+        <PageHeader
+          title={lessonId ? 'Frequência da aula' : 'Minha Frequência'}
+          trail={lessonId ? ['Registros'] : undefined}
+          actions={
           summary && summary.totalLessons > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge
@@ -244,50 +236,27 @@ export function AttendanceTrackingPage() {
               {summary.lowAttendanceRisk && <StatusBadge label="Risco de baixa frequência" tone="danger" />}
             </div>
           ) : undefined
-        }
-      />
+          }
+        />
+      )}
 
       <FilterBar
         onSubmit={() => {
           setPage(1)
+          setLoading(true)
+          setLoadError(null)
           setAppliedFilters(draftFilters)
+          setReloadToken((token) => token + 1)
         }}
         onClear={() => {
           setPage(1)
+          setLoading(true)
+          setLoadError(null)
           setDraftFilters(EMPTY_FILTERS)
           setAppliedFilters(EMPTY_FILTERS)
+          setReloadToken((token) => token + 1)
         }}
       >
-        {!isStudent && (
-          <TextField
-            label="ID do Aluno (UUID)"
-            placeholder="Opcional"
-            value={draftFilters.memberId}
-            onChange={(e) => setDraftFilters((f) => ({ ...f, memberId: e.target.value }))}
-            className="min-w-52"
-          />
-        )}
-        <TextField
-          label="ID da Turma (UUID)"
-          placeholder="Opcional"
-          value={draftFilters.classroomGroupId}
-          onChange={(e) => setDraftFilters((f) => ({ ...f, classroomGroupId: e.target.value }))}
-          className="min-w-48"
-        />
-        <TextField
-          label="ID da Disciplina (UUID)"
-          placeholder="Opcional"
-          value={draftFilters.subjectId}
-          onChange={(e) => setDraftFilters((f) => ({ ...f, subjectId: e.target.value }))}
-          className="min-w-48"
-        />
-        <TextField
-          label="ID da Aula (UUID)"
-          placeholder="Opcional"
-          value={draftFilters.lessonId}
-          onChange={(e) => setDraftFilters((f) => ({ ...f, lessonId: e.target.value }))}
-          className="min-w-48"
-        />
         <Select
           label="Situação"
           placeholder="Todas"
@@ -302,7 +271,11 @@ export function AttendanceTrackingPage() {
         <ErrorState
           message={loadError.message}
           correlationId={loadError.correlationId}
-          onRetry={() => void fetchAttendances(page, appliedFilters)}
+          onRetry={() => {
+            setLoading(true)
+            setLoadError(null)
+            setReloadToken((token) => token + 1)
+          }}
         />
       ) : (
         <>
@@ -318,7 +291,13 @@ export function AttendanceTrackingPage() {
               </EmptyState>
             }
           />
-          <Pagination meta={meta} onPageChange={setPage} />
+          <Pagination
+            meta={meta}
+            onPageChange={(nextPage) => {
+              setLoading(true)
+              setPage(nextPage)
+            }}
+          />
         </>
       )}
 
@@ -329,7 +308,7 @@ export function AttendanceTrackingPage() {
         title="Retificar frequência"
         description={
           rectifyingRow
-            ? `${rectifyingRow.student?.fullName ?? rectifyingRow.memberId} • Aula ${rectifyingRow.lessonId}`
+            ? rectifyingRow.student?.fullName ?? 'Registro de frequência'
             : undefined
         }
         footer={

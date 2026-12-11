@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardCheck, FileBarChart, GraduationCap, House, Inbox, Users, type LucideIcon } from 'lucide-react'
+import { BookOpen, UserKey, ClipboardCheck, FileBarChart, GraduationCap, House, Inbox, Users, type LucideIcon } from 'lucide-react'
 import type { Role } from '../api/auth'
 
 /** Menu por perfil (spec 05 §5.2). A mesma tabela alimenta o menu lateral e as rotas. */
@@ -42,8 +42,7 @@ export const MENU_GROUPS: MenuGroup[] = [
     label: 'Frequência',
     icon: ClipboardCheck,
     items: [
-      { label: 'Realizar Chamada', path: '/frequencia/chamada', roles: [T, A, C] },
-      { label: 'Acompanhamento de Frequência', path: '/frequencia/acompanhamento', roles: [S, T, A, C] },
+      { label: 'Minha Frequência', path: '/frequencia/minha', roles: [S] },
       { label: 'Justificar Ausência', path: '/frequencia/justificar', roles: [S] },
     ],
   },
@@ -51,10 +50,7 @@ export const MENU_GROUPS: MenuGroup[] = [
     label: 'Matrículas',
     icon: GraduationCap,
     items: [
-      { label: 'Registro de Matrículas', path: '/matriculas', roles: [T, A, C] },
-      { label: 'Matricular Aluno', path: '/matriculas/nova', roles: [A, C] },
-      { label: 'Solicitar Trancamento', path: '/matriculas/solicitar-trancamento', roles: [S] },
-      { label: 'Trancar Matrícula', path: '/matriculas/trancar', roles: [A, C] },
+      { label: 'Registro de Matrículas', path: '/matriculas', roles: [S, T, A, C] },
     ],
   },
   {
@@ -64,7 +60,7 @@ export const MENU_GROUPS: MenuGroup[] = [
   },
   {
     label: 'Usuários',
-    icon: Users,
+    icon: UserKey,
     items: [{ label: 'Gestão de Usuários', path: '/usuarios', roles: [A, C] }],
   },
   {
@@ -75,7 +71,14 @@ export const MENU_GROUPS: MenuGroup[] = [
 ]
 
 export function groupsForRole(role: Role): MenuGroup[] {
-  return MENU_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.roles.includes(role)) })).filter((g) => g.items.length > 0)
+  return MENU_GROUPS.map((group) => ({
+    ...group,
+    items: group.items
+      .filter((item) => item.roles.includes(role))
+      .map((item) =>
+        role === S && item.path === '/matriculas' ? { ...item, label: 'Minhas Matrículas' } : item,
+      ),
+  })).filter((group) => group.items.length > 0)
 }
 
 export function topItemsForRole(role: Role) {

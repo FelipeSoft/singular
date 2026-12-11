@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { CheckCheck, ClipboardCheck, Clock, UserCheck, UserX } from 'lucide-react'
 import {
   listAttendances,
@@ -10,30 +9,20 @@ import {
 import { ApiError } from '../../api/client'
 import { useIdempotencyKey } from '../../api/useIdempotencyKey'
 import { Button } from '../../design-system/Button'
-import { FilterBar } from '../../design-system/FilterBar'
 import { InfoBox } from '../../design-system/InfoBox'
-import { PageHeader } from '../../design-system/PageHeader'
 import { EmptyState, ErrorState } from '../../design-system/States'
 import { StatusBadge } from '../../design-system/StatusBadge'
 import { Table, type Column } from '../../design-system/Table'
-import { TextField } from '../../design-system/TextField'
 import { useToast } from '../../design-system/toast-context'
 import { errorMessage } from '../../design-system/form-errors'
 import { ATTENDANCE_STATUS_META } from '../attendance-labels'
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-export function AttendanceRollCallPage() {
+export function AttendanceRollCallPage({ lessonId }: { lessonId: string }) {
   const toast = useToast()
-  const [searchParams, setSearchParams] = useSearchParams()
   const { keyFor, reset: resetIdempotency } = useIdempotencyKey()
 
-  const initialLessonId = searchParams.get('lessonId') ?? ''
-  const [lessonIdInput, setLessonIdInput] = useState(initialLessonId)
-  const [lessonId, setLessonId] = useState(UUID_REGEX.test(initialLessonId) ? initialLessonId : '')
-
   const [entries, setEntries] = useState<AttendanceListItem[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<ApiError | null>(null)
 
   const [draftMarks, setDraftMarks] = useState<Record<string, EditableAttendanceStatus>>({})
@@ -41,13 +30,6 @@ export function AttendanceRollCallPage() {
   const [submitError, setSubmitError] = useState<ApiError | null>(null)
 
   const loadLessonEntries = useCallback(async (targetLessonId: string, signal?: AbortSignal) => {
-    if (!targetLessonId) {
-      setEntries([])
-      return
-    }
-    setLoading(true)
-    setLoadError(null)
-    setSubmitError(null)
     try {
       const res = await listAttendances({ page: 1, limit: 100, lessonId: targetLessonId }, signal)
       setEntries(res.data)
@@ -70,28 +52,12 @@ export function AttendanceRollCallPage() {
   }, [])
 
   useEffect(() => {
-    if (!lessonId) return
     const controller = new AbortController()
+    // The request updates view state only after the network response settles.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadLessonEntries(lessonId, controller.signal)
     return () => controller.abort()
   }, [lessonId, loadLessonEntries])
-
-  const handleApplyLesson = () => {
-    const trimmed = lessonIdInput.trim()
-    resetIdempotency()
-    if (!trimmed) {
-      setLessonId('')
-      setEntries([])
-      setSearchParams({}, { replace: true })
-      return
-    }
-    if (!UUID_REGEX.test(trimmed)) {
-      toast.show('Informe um UUID válido para a aula.', 'danger')
-      return
-    }
-    setLessonId(trimmed)
-    setSearchParams({ lessonId: trimmed }, { replace: true })
-  }
 
   const editableEntries = useMemo(
     () => entries.filter((item) => item.status !== 'EXCUSED_ABSENCE'),
@@ -142,6 +108,7 @@ export function AttendanceRollCallPage() {
 
     setSubmitting(true)
     setSubmitError(null)
+    setLoading(true)
     try {
       await recordLessonAttendances(lessonId, records, idempotencyKey)
       resetIdempotency()
@@ -162,7 +129,7 @@ export function AttendanceRollCallPage() {
       header: 'Aluno',
       render: (row) => (
         <div className="flex flex-col">
-          <span className="font-medium text-text">{row.student?.fullName ?? row.memberId}</span>
+          <span className="font-medium text-text">{row.student?.fullName ?? 'Aluno não encontrado'}</span>
           {row.student?.email && <span className="text-caption text-text-muted">{row.student.email}</span>}
         </div>
       ),
@@ -184,7 +151,7 @@ export function AttendanceRollCallPage() {
           return <span className="text-caption text-text-muted">Falta abonada por justificativa aprovada</span>
         }
         const selected = draftMarks[row.memberId] ?? 'PRESENT'
-        const label = row.student?.fullName ?? row.memberId
+        const label = row.student?.fullName ?? 'Aluno não encontrado'
         return (
           <div role="group" aria-label={`Frequência de ${label}`} className="inline-flex flex-wrap gap-2">
             <button
@@ -236,49 +203,25 @@ export function AttendanceRollCallPage() {
   ]
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Frequência"
-        trail={['Chamada']}
-        actions={
-          lessonId && entries.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge label={`Presentes: ${summary.present}`} tone="success" />
-              {summary.partial > 0 && <StatusBadge label={`Parciais: ${summary.partial}`} tone="warning" />}
-              <StatusBadge label={`Faltas: ${summary.absent}`} tone="danger" />
-              {summary.excused > 0 && <StatusBadge label={`Justificadas: ${summary.excused}`} tone="warning" />}
-            </div>
-          ) : undefined
-        }
-      />
-
-      <FilterBar
-        onSubmit={handleApplyLesson}
-        onClear={() => {
-          setLessonIdInput('')
-          setLessonId('')
-          setEntries([])
-          setSearchParams({}, { replace: true })
-        }}
-      >
-        <TextField
-          label="ID da Aula (UUID)"
-          placeholder="00000000-0000-0000-0000-000000000000"
-          value={lessonIdInput}
-          onChange={(e) => setLessonIdInput(e.target.value)}
-          className="min-w-[22rem] flex-1"
-        />
-      </FilterBar>
-
-      {!lessonId ? (
-        <InfoBox title="Selecione uma aula ministrada">
-          Informe o identificador da aula (UUID) no filtro acima ou acesse esta tela a partir de <strong>Aulas</strong>.
-        </InfoBox>
-      ) : loadError ? (
+    <div className="flex flex-col gap-4">
+      {entries.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge label={`Presentes: ${summary.present}`} tone="success" />
+          {summary.partial > 0 && <StatusBadge label={`Parciais: ${summary.partial}`} tone="warning" />}
+          <StatusBadge label={`Faltas: ${summary.absent}`} tone="danger" />
+          {summary.excused > 0 && <StatusBadge label={`Justificadas: ${summary.excused}`} tone="warning" />}
+        </div>
+      )}
+      {loadError ? (
         <ErrorState
           message={loadError.message}
           correlationId={loadError.correlationId}
-          onRetry={() => void loadLessonEntries(lessonId)}
+          onRetry={() => {
+            setLoading(true)
+            setLoadError(null)
+            setSubmitError(null)
+            void loadLessonEntries(lessonId)
+          }}
         />
       ) : (
         <section className="flex flex-col gap-4 rounded-card border border-border p-5">

@@ -4,29 +4,39 @@ import { FullScreenSpinner } from './design-system/Spinner'
 import { AppShell } from './layout/AppShell'
 import { ALL_MENU_ITEMS } from './layout/menu'
 import { AbsenceJustificationPage } from './attendance/pages/AbsenceJustificationPage'
-import { AttendanceRollCallPage } from './attendance/pages/AttendanceRollCallPage'
 import { AttendanceTrackingPage } from './attendance/pages/AttendanceTrackingPage'
+import { LessonAttendancePage } from './attendance/pages/LessonAttendancePage'
+import { LessonSchedulePage } from './attendance/pages/LessonSchedulePage'
 import { HomePage } from './pages/home/HomePage'
 import { LoginPage } from './pages/login/LoginPage'
 import { PeoplePage } from './pages/people/PeoplePage'
+import { EnrollmentListPage } from './pages/enrollments/EnrollmentListPage'
+import { NewEnrollmentPage } from './pages/enrollments/NewEnrollmentPage'
 import { SettingsPage } from './pages/settings/SettingsPage'
 import { NotFoundPage } from './pages/system/NotFoundPage'
 import { PlaceholderPage } from './pages/system/PlaceholderPage'
 import { UsersPage } from './pages/users/UsersPage'
 import { RequireAuth, RequireRole } from './session/RequireRole'
 import { ALL_ROLES, MANAGER_ROLES } from './session/roles'
-import { useSession } from './session/session-context'
+import { useCurrentUser, useSession } from './session/session-context'
 
 /** Telas já construídas; o resto do menu (spec 05 §5.2) cai no PlaceholderPage. */
 const BUILT = new Set([
   '/',
   '/usuarios',
-  '/frequencia/chamada',
-  '/frequencia/acompanhamento',
   '/frequencia/justificar',
-  '/pessoas', 
+  '/frequencia/minha',
+  '/aulas/cronograma',
+  '/pessoas',
+  '/matriculas',
   '/usuarios'
 ])
+
+function LegacyAttendanceTrackingRedirect() {
+  const user = useCurrentUser()
+  return <Navigate to={user.role === 'STUDENT' ? '/frequencia/minha' : '/aulas/cronograma'} replace />
+}
+
 export default function App() {
   const { state, retry } = useSession()
 
@@ -68,6 +78,24 @@ export default function App() {
           }
         />
         <Route
+          path="matriculas"
+          element={
+            <RequireRole roles={ALL_ROLES}>
+              <EnrollmentListPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="matriculas/nova"
+          element={
+            <RequireRole roles={['ADMINISTRATIVE_STAFF', 'COORDINATOR']}>
+              <NewEnrollmentPage />
+            </RequireRole>
+          }
+        />
+        <Route path="matriculas/trancar" element={<Navigate to="/matriculas" replace />} />
+        <Route path="matriculas/solicitar-trancamento" element={<Navigate to="/matriculas" replace />} />
+        <Route
           path="configuracoes"
           element={
             <RequireRole roles={ALL_ROLES}>
@@ -76,17 +104,27 @@ export default function App() {
           }
         />
         <Route
-          path="frequencia/chamada"
+          path="aulas/cronograma"
           element={
-            <RequireRole roles={['TEACHER', 'COORDINATOR']}>
-              <AttendanceRollCallPage />
+            <RequireRole roles={ALL_ROLES}>
+              <LessonSchedulePage />
             </RequireRole>
           }
         />
         <Route
-          path="frequencia/acompanhamento"
+          path="aulas/:lessonId/frequencia"
           element={
-            <RequireRole roles={ALL_ROLES}>
+            <RequireRole roles={['TEACHER', 'COORDINATOR']}>
+              <LessonAttendancePage />
+            </RequireRole>
+          }
+        />
+        <Route path="frequencia/chamada" element={<Navigate to="/aulas/cronograma" replace />} />
+        <Route path="frequencia/acompanhamento" element={<LegacyAttendanceTrackingRedirect />} />
+        <Route
+          path="frequencia/minha"
+          element={
+            <RequireRole roles={['STUDENT']}>
               <AttendanceTrackingPage />
             </RequireRole>
           }

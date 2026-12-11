@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Ban, Pencil, RotateCcw, UserPlus } from 'lucide-react'
+import { Ban, Link2, Pencil, RotateCcw, UserPlus } from 'lucide-react'
 import { z } from 'zod'
 import { ApiError } from '../../api/client'
 import {
@@ -34,7 +34,11 @@ import { Table, type Column } from '../../design-system/Table'
 import { TextField } from '../../design-system/TextField'
 import { apiFieldErrors, zodFieldErrors, type FieldErrors } from '../../design-system/form-errors'
 import { useToast } from '../../design-system/toast-context'
-import { AFFILIATION_LABELS, MEMBER_STATUS } from '../users/labels'
+import { AFFILIATION_LABELS, MEMBER_STATUS } from './labels'
+import { useCurrentUser } from '../../session/session-context'
+import { canManageRole } from '../users/labels'
+import { LinkExistingAccountDialog } from './LinkExistingAccountDialog'
+import { CreateAndLinkAccountDialog } from './CreateAndLinkAccountDialog'
 
 const PAGE_SIZE = 20
 
@@ -141,6 +145,7 @@ function formatPhone(member: MemberListItem): string {
 }
 
 export function PeoplePage() {
+  const currentUser = useCurrentUser()
   const toast = useToast()
   const [params, setParams] = useSearchParams()
   const query = readQuery(params)
@@ -155,6 +160,8 @@ export function PeoplePage() {
   const [reloadToken, setReloadToken] = useState(0)
   const [formMemberId, setFormMemberId] = useState<string | null | undefined>(undefined)
   const [statusAction, setStatusAction] = useState<{ member: MemberListItem; action: MemberStatusAction } | null>(null)
+  const [linkingMember, setLinkingMember] = useState<MemberListItem | null>(null)
+  const [creatingAccountFor, setCreatingAccountFor] = useState<MemberListItem | null>(null)
   const requestKey = `${queryKey}#${reloadToken}`
 
   useEffect(() => {
@@ -205,13 +212,34 @@ export function PeoplePage() {
     { key: 'email', header: 'E-mail', render: (member) => <span className="break-all">{member.email}</span> },
     { key: 'phone', header: 'Telefone', render: formatPhone },
     { key: 'affiliation', header: 'Vínculo', render: (member) => AFFILIATION_LABELS[member.memberAffiliationType] },
+    { key: 'account', header: 'Conta', render: (member) => member.userId ? 'Com conta' : 'Sem conta' },
     { key: 'status', header: 'Status', render: (member) => <StatusBadge {...MEMBER_STATUS[member.status]} /> },
     {
       key: 'actions',
       header: 'Ações',
-      className: 'w-0 whitespace-nowrap text-right',
+      className: 'whitespace-nowrap text-right',
       render: (member) => (
         <div className="flex justify-end gap-1">
+          {!member.userId && member.status === 'ACTIVE' && canManageRole(currentUser.role, member.memberAffiliationType) && (
+            <>
+              <Button
+                variant="ghost"
+                icon={<Link2 size={16} aria-hidden="true" />}
+                className="px-2 text-caption"
+                onClick={() => setLinkingMember(member)}
+              >
+                Vincular conta
+              </Button>
+              <Button
+                variant="ghost"
+                icon={<UserPlus size={16} aria-hidden="true" />}
+                className="px-2 text-caption"
+                onClick={() => setCreatingAccountFor(member)}
+              >
+                Criar conta
+              </Button>
+            </>
+          )}
           <IconButton label={`Editar cadastro de ${member.fullName}`} onClick={() => setFormMemberId(member.memberId)}>
             <Pencil size={18} aria-hidden="true" />
           </IconButton>
@@ -328,6 +356,30 @@ export function PeoplePage() {
           onDone={(message) => {
             setStatusAction(null)
             toast.show(message)
+            reload()
+          }}
+        />
+      )}
+      {linkingMember && (
+        <LinkExistingAccountDialog
+          key={linkingMember.memberId}
+          member={linkingMember}
+          onClose={() => setLinkingMember(null)}
+          onDone={() => {
+            setLinkingMember(null)
+            toast.show(`Conta vinculada a ${linkingMember.fullName}.`)
+            reload()
+          }}
+        />
+      )}
+      {creatingAccountFor && (
+        <CreateAndLinkAccountDialog
+          key={creatingAccountFor.memberId}
+          member={creatingAccountFor}
+          onClose={() => setCreatingAccountFor(null)}
+          onDone={() => {
+            setCreatingAccountFor(null)
+            toast.show(`Conta criada e vinculada a ${creatingAccountFor.fullName}.`)
             reload()
           }}
         />
