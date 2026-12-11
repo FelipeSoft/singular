@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { UserRole } from '../../identity-access-management/models/domain/user-role';
+import { UserRole } from '../../identity-access-management/facades/iam-contract';
 import { createHttpHarness, type HttpHarness } from '../../../test-support/http-harness';
 import { createTestDatabase, type TestDatabase } from '../../../test-support/test-database';
 
@@ -444,8 +444,8 @@ describe('Academic Catalog HTTP integration (IT-AC-*)', () => {
       url: `/api/v1/classroom-groups/${group.classroomGroupId}/close`,
       cookie: coordinatorCookie,
     });
-    expect(invalidClose.statusCode).toBe(422);
-    expect(invalidClose.json().code).toBe('ACADEMIC_CATALOG_INVALID_CLASSROOM_STATE');
+    expect(invalidClose.statusCode).toBe(409);
+    expect(invalidClose.json().code).toBe('ACADEMIC_CATALOG_INVALID_CLASSROOM_TRANSITION');
 
     // Inicia aulas -> IN_PROGRESS
     const startRes = await harness.call({

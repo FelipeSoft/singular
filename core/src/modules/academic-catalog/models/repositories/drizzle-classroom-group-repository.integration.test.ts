@@ -36,13 +36,14 @@ describeDb('DrizzleORMClassroomGroupRepository integration', () => {
       sortKey: 1,
     });
 
-    await courseRepo.create(course, randomUUID(), {
+    const courseIdempotencyKey = randomUUID();
+    await courseRepo.create(course, courseIdempotencyKey, {
       aggregateType: 'COURSE',
       aggregateId: course.courseId,
       eventType: 'CourseCreated',
       actorId,
       correlationId,
-      idempotencyKey: randomUUID(),
+      idempotencyKey: courseIdempotencyKey,
       details: { name: course.name },
     });
 
@@ -54,13 +55,14 @@ describeDb('DrizzleORMClassroomGroupRepository integration', () => {
     });
     group.offerSubject(subject.subjectId, teacherId, 'SEG 08:00-09:40');
 
-    const created = await groupRepo.create(group, randomUUID(), {
+    const groupIdempotencyKey = randomUUID();
+    const created = await groupRepo.create(group, groupIdempotencyKey, {
       aggregateType: 'CLASSROOM_GROUP',
       aggregateId: group.classroomGroupId,
       eventType: 'ClassroomGroupCreated',
       actorId,
       correlationId,
-      idempotencyKey: randomUUID(),
+      idempotencyKey: groupIdempotencyKey,
       details: { academicTerm: group.academicTerm },
     });
 

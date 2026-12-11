@@ -243,6 +243,7 @@ export class DrizzleORMClassroomGroupRepository implements ClassroomGroupReposit
     }
 
     const snapshot = classroomGroup.toSnapshot();
+    const createdSnapshot = { ...snapshot, version: 1 };
 
     try {
       await this.db.transaction(async (tx) => {
@@ -254,7 +255,7 @@ export class DrizzleORMClassroomGroupRepository implements ClassroomGroupReposit
           maxCapacity: snapshot.maxCapacity,
           enrolledCount: snapshot.enrolledCount,
           status: snapshot.status,
-          version: snapshot.version,
+          version: createdSnapshot.version,
           idempotencyKey,
           createdAt: snapshot.createdAt,
           updatedAt: snapshot.updatedAt,
@@ -274,7 +275,7 @@ export class DrizzleORMClassroomGroupRepository implements ClassroomGroupReposit
         await tx.insert(catalogAuditEvents).values(this.auditRow(auditMetadata));
       });
 
-      return classroomGroup;
+      return ClassroomGroup.with(createdSnapshot);
     } catch (error) {
       const violation = findPgUniqueViolation(error);
       if (!violation) throw error;
@@ -482,7 +483,7 @@ export class DrizzleORMClassroomGroupRepository implements ClassroomGroupReposit
       existing.eventType === audit.eventType;
 
     const sameDetails =
-      JSON.stringify(existing.details ?? {}) === JSON.stringify(audit.details ?? {});
+      JSON.stringify(existing.details ?? {}) === JSON.stringify(this.auditDetails(audit));
 
     if (sameIdentity && sameDetails) {
       return;
@@ -497,10 +498,18 @@ export class DrizzleORMClassroomGroupRepository implements ClassroomGroupReposit
       aggregateType: audit.aggregateType,
       aggregateId: audit.aggregateId,
       eventType: audit.eventType,
-      details: audit.details ?? {},
+      details: this.auditDetails(audit),
       actorId: audit.actorId,
       correlationId: audit.correlationId,
       idempotencyKey: audit.idempotencyKey,
+    };
+  }
+
+  private auditDetails(audit: AcademicCatalogAuditMetadata): Record<string, unknown> {
+    return {
+      ...(audit.details ?? {}),
+      ...(audit.previousStatus !== undefined && { previousStatus: audit.previousStatus }),
+      ...(audit.newStatus !== undefined && { newStatus: audit.newStatus }),
     };
   }
 }

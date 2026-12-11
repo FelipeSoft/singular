@@ -1,6 +1,7 @@
 import type { TransactionContext } from '../../../../shared/transaction-context';
 import type { ClassroomGroup, ClassroomGroupStatus } from '../domain/classroom-group';
 import type { AcademicCatalogAuditMetadata } from './course-repository';
+export { AcademicCatalogAuditEventType } from './course-repository';
 
 export interface ClassroomGroupPageCriteria {
   page: number;

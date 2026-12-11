@@ -94,6 +94,8 @@ export class CreateClassroomGroupService implements CreateClassroomGroupUseCase 
       : this.classroomGroupRepository;
 
     const persisted = await repo.create(group, input.idempotencyKey, {
+      aggregateType: 'CLASSROOM_GROUP',
+      aggregateId: group.classroomGroupId,
       eventType: AcademicCatalogAuditEventType.CLASSROOM_GROUP_CREATED,
       previousStatus: null,
       newStatus: group.status,

@@ -9,6 +9,7 @@ export type AcademicCatalogDomainErrorCode =
   | 'ACADEMIC_CATALOG_OPTIMISTIC_LOCK_CONFLICT'
   | 'ACADEMIC_CATALOG_COURSE_OR_CLASSROOM_INVALID'
   | 'ACADEMIC_CATALOG_INVALID_PREREQUISITES'
+  | 'ACADEMIC_CATALOG_CIRCULAR_PREREQUISITE'
   | 'ACADEMIC_CATALOG_SUBJECT_IN_USE'
   | 'ACADEMIC_CATALOG_CLASSROOM_TRANSITION_BLOCKED'
   | 'ACADEMIC_CATALOG_IDEMPOTENCY_KEY_CONFLICT';
@@ -21,6 +22,7 @@ export class AcademicCatalogDomainError extends Error {
   public readonly title: string;
   public readonly statusCode: AcademicCatalogDomainErrorStatusCode;
   public readonly details: string;
+  public readonly validation: readonly [] = [];
 
   private constructor(params: {
     code: AcademicCatalogDomainErrorCode;
@@ -127,6 +129,15 @@ export class AcademicCatalogDomainError extends Error {
     return new AcademicCatalogDomainError({
       code: 'ACADEMIC_CATALOG_INVALID_PREREQUISITES',
       title: 'Invalid prerequisites',
+      statusCode: 422,
+      details: reasons.join('; '),
+    });
+  }
+
+  public static circularPrerequisite(reasons: string[]): AcademicCatalogDomainError {
+    return new AcademicCatalogDomainError({
+      code: 'ACADEMIC_CATALOG_CIRCULAR_PREREQUISITE',
+      title: 'Circular prerequisite',
       statusCode: 422,
       details: reasons.join('; '),
     });

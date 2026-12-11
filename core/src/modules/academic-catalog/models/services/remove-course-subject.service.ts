@@ -102,6 +102,8 @@ export class RemoveCourseSubjectService implements RemoveCourseSubjectUseCase {
     course.removeSubject(input.subjectId);
 
     await repo.save(course, {
+      aggregateType: 'COURSE',
+      aggregateId: course.courseId,
       eventType: AcademicCatalogAuditEventType.COURSE_SUBJECT_REMOVED,
       previousStatus,
       newStatus: course.status,

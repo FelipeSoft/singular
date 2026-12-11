@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { v7 as uuidv7 } from 'uuid';
 import { AcademicCatalogDomainError } from './academic-catalog-domain-error.js';
 import { Subject, type AddSubjectInput, type SubjectProps } from './subject.js';
 
@@ -17,24 +17,6 @@ export interface CourseProps {
 export interface CreateCourseInput {
   name: string;
   description: string | null;
-}
-
-function generateUuidV7(): string {
-  const bytes = Buffer.from(randomUUID().replace(/-/g, ''), 'hex');
-  const timestampMs = BigInt(Date.now());
-
-  bytes[0] = Number((timestampMs >> 40n) & 0xffn);
-  bytes[1] = Number((timestampMs >> 32n) & 0xffn);
-  bytes[2] = Number((timestampMs >> 24n) & 0xffn);
-  bytes[3] = Number((timestampMs >> 16n) & 0xffn);
-  bytes[4] = Number((timestampMs >> 8n) & 0xffn);
-  bytes[5] = Number(timestampMs & 0xffn);
-
-  bytes[6] = (bytes[6]! & 0x0f) | 0x70;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-
-  const hex = bytes.toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 export class Course {
@@ -74,7 +56,7 @@ export class Course {
 
     const now = new Date();
     return new Course({
-      courseId: generateUuidV7(),
+      courseId: uuidv7(),
       name: trimmedName,
       description: input.description ?? null,
       subjects: [],
@@ -288,7 +270,7 @@ export class Course {
       }
     }
 
-    if (targetSubjectId && reasons.length === 0) {
+    if (targetSubjectId) {
       const adjacency = new Map<string, string[]>();
       for (const subj of this.props.subjects.values()) {
         const edges = overrideMap.get(subj.subjectId) ?? subj.prerequisiteSubjectIds;
@@ -322,6 +304,9 @@ export class Course {
     }
 
     if (reasons.length > 0) {
+      if (reasons.includes('Prerequisite graph contains a dependency cycle.')) {
+        throw AcademicCatalogDomainError.circularPrerequisite(reasons);
+      }
       throw AcademicCatalogDomainError.invalidPrerequisites(reasons);
     }
   }

@@ -41,6 +41,8 @@ export class StartClassroomClassesService implements StartClassroomClassesUseCas
     group.startClasses();
 
     await repo.save(group, {
+      aggregateType: 'CLASSROOM_GROUP',
+      aggregateId: group.classroomGroupId,
       eventType: AcademicCatalogAuditEventType.CLASSROOM_CLASSES_STARTED,
       previousStatus,
       newStatus: group.status,

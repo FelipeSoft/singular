@@ -78,6 +78,8 @@ export class CreateCourseService implements CreateCourseUseCase {
       : this.courseRepository;
 
     const persisted = await repo.create(course, input.idempotencyKey, {
+      aggregateType: 'COURSE',
+      aggregateId: course.courseId,
       eventType: AcademicCatalogAuditEventType.COURSE_CREATED,
       previousStatus: null,
       newStatus: course.status,

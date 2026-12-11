@@ -58,6 +58,11 @@ export const MENU_GROUPS: MenuGroup[] = [
     ],
   },
   {
+    label: 'Pessoas',
+    icon: Users,
+    items: [{ label: 'Gestão de Pessoas', path: '/pessoas', roles: [A, C] }],
+  },
+  {
     label: 'Usuários',
     icon: Users,
     items: [{ label: 'Gestão de Usuários', path: '/usuarios', roles: [A, C] }],

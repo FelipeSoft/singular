@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { v7 as uuidv7 } from 'uuid';
 import { AcademicCatalogDomainError } from './academic-catalog-domain-error.js';
 
 export type ClassroomGroupStatus = 'OPEN' | 'IN_PROGRESS' | 'CLOSED' | 'CANCELED';
@@ -80,24 +80,6 @@ export function doScheduleSlotsOverlap(slotA: string, slotB: string): boolean {
     return false;
   }
   return a.startMinutes < b.endMinutes && b.startMinutes < a.endMinutes;
-}
-
-function generateUuidV7(): string {
-  const bytes = Buffer.from(randomUUID().replace(/-/g, ''), 'hex');
-  const timestampMs = BigInt(Date.now());
-
-  bytes[0] = Number((timestampMs >> 40n) & 0xffn);
-  bytes[1] = Number((timestampMs >> 32n) & 0xffn);
-  bytes[2] = Number((timestampMs >> 24n) & 0xffn);
-  bytes[3] = Number((timestampMs >> 16n) & 0xffn);
-  bytes[4] = Number((timestampMs >> 8n) & 0xffn);
-  bytes[5] = Number(timestampMs & 0xffn);
-
-  bytes[6] = (bytes[6]! & 0x0f) | 0x70;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-
-  const hex = bytes.toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 export class ClassroomSubjectOffering {
@@ -210,7 +192,7 @@ export class ClassroomGroup {
 
     const now = new Date();
     return new ClassroomGroup({
-      classroomGroupId: generateUuidV7(),
+      classroomGroupId: uuidv7(),
       courseId: input.courseId,
       academicTerm,
       sortKey: input.sortKey,
@@ -260,6 +242,7 @@ export class ClassroomGroup {
       createdAt: now,
       updatedAt: now,
     });
+    this.props.version += 1;
     this.props.updatedAt = now;
   }
 

@@ -5,6 +5,7 @@ import {
   AcademicCatalogAuditEventType,
   type CourseRepository,
 } from '../repositories/course-repository';
+import type { CourseStatusOutput } from './activate-course.service';
 
 export interface InactivateCourseServiceInput {
   idempotencyKey: string;
@@ -37,6 +38,8 @@ export class InactivateCourseService implements InactivateCourseUseCase {
     course.inactivate();
 
     await repo.save(course, {
+      aggregateType: 'COURSE',
+      aggregateId: course.courseId,
       eventType: AcademicCatalogAuditEventType.COURSE_INACTIVATED,
       previousStatus,
       newStatus: course.status,

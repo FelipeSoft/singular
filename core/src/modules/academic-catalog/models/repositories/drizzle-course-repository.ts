@@ -1,4 +1,4 @@
-import { and, asc, eq, ilike, ne, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, ne, or, type SQL } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid';
 import {
   unwrapTransactionContext,
@@ -11,6 +11,8 @@ import type { CourseProps } from '../domain/course';
 import type { SubjectProps } from '../domain/subject';
 import type {
   AcademicCatalogAuditMetadata,
+  CoursePage,
+  CoursePageCriteria,
   CourseRepository,
 } from './course-repository';
 import { findPgUniqueViolation } from './pg-errors';
@@ -122,6 +124,56 @@ export class DrizzleORMCourseRepository implements CourseRepository {
       .orderBy(asc(subjects.sortKey), asc(subjects.subjectId));
 
     return Course.with(toCourseProps(row, subjectRows));
+  }
+
+  async findPage(criteria: CoursePageCriteria): Promise<CoursePage> {
+    const filters: SQL[] = [];
+    if (criteria.status) {
+      filters.push(eq(courses.status, criteria.status));
+    }
+    if (criteria.search) {
+      const search = `%${criteria.search.trim()}%`;
+      filters.push(or(ilike(courses.name, search), ilike(courses.description, search))!);
+    }
+    const where = filters.length > 0 ? and(...filters) : undefined;
+    const offset = (criteria.page - 1) * criteria.limit;
+    const [courseRows, countRows] = await Promise.all([
+      this.db
+        .select()
+        .from(courses)
+        .where(where)
+        .orderBy(asc(courses.name), asc(courses.courseId))
+        .limit(criteria.limit)
+        .offset(offset),
+      this.db
+        .select({ total: count() })
+        .from(courses)
+        .where(where),
+    ]);
+
+    if (courseRows.length === 0) {
+      return { items: [], total: countRows[0]?.total ?? 0 };
+    }
+
+    const courseIds = courseRows.map((row) => row.courseId);
+    const subjectRows = await this.db
+      .select()
+      .from(subjects)
+      .where(inArray(subjects.courseId, courseIds))
+      .orderBy(asc(subjects.sortKey), asc(subjects.subjectId));
+    const subjectsByCourse = new Map<string, SubjectRow[]>();
+    for (const row of subjectRows) {
+      const courseSubjects = subjectsByCourse.get(row.courseId) ?? [];
+      courseSubjects.push(row);
+      subjectsByCourse.set(row.courseId, courseSubjects);
+    }
+
+    return {
+      items: courseRows.map((row) =>
+        Course.with(toCourseProps(row, subjectsByCourse.get(row.courseId) ?? [])),
+      ),
+      total: countRows[0]?.total ?? 0,
+    };
   }
 
   async create(
@@ -309,7 +361,7 @@ export class DrizzleORMCourseRepository implements CourseRepository {
       existing.eventType === audit.eventType;
 
     const sameDetails =
-      JSON.stringify(existing.details ?? {}) === JSON.stringify(audit.details ?? {});
+      JSON.stringify(existing.details ?? {}) === JSON.stringify(this.auditDetails(audit));
 
     if (sameIdentity && sameDetails) {
       return;
@@ -324,10 +376,18 @@ export class DrizzleORMCourseRepository implements CourseRepository {
       aggregateType: audit.aggregateType,
       aggregateId: audit.aggregateId,
       eventType: audit.eventType,
-      details: audit.details ?? {},
+      details: this.auditDetails(audit),
       actorId: audit.actorId,
       correlationId: audit.correlationId,
       idempotencyKey: audit.idempotencyKey,
+    };
+  }
+
+  private auditDetails(audit: AcademicCatalogAuditMetadata): Record<string, unknown> {
+    return {
+      ...(audit.details ?? {}),
+      ...(audit.previousStatus !== undefined && { previousStatus: audit.previousStatus }),
+      ...(audit.newStatus !== undefined && { newStatus: audit.newStatus }),
     };
   }
 }

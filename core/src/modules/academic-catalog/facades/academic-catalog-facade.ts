@@ -26,7 +26,7 @@ import type {
   ValidateEnrollmentSelectionOutput,
   ValidateTeacherScopeInput,
   ValidateTeacherScopeOutput,
-} from './academic-catalog-contract';
+} from './academic-catalog-operations-contract';
 
 const DEFAULT_MIN_ATTENDANCE_PERCENTAGE = 75;
 
@@ -159,7 +159,7 @@ export class AcademicCatalogFacade implements AcademicCatalogContract {
       idempotencyKey: input.idempotencyKey,
       details: {
         enrollmentId: input.enrollmentId,
-        enrolledCount: savedEnrolledCount(saved),
+        enrolledCount: savedEnrolledCount(group),
       },
     });
 
@@ -346,8 +346,8 @@ export class AcademicCatalogFacade implements AcademicCatalogContract {
     const page = await this.classroomGroupRepository.findPage({
       page: 1,
       limit: 100,
-      courseId: input.courseId ?? undefined,
-      academicTerm: input.academicTerm ?? undefined,
+      ...(input.courseId ? { courseId: input.courseId } : {}),
+      ...(input.academicTerm ? { academicTerm: input.academicTerm } : {}),
     });
 
     const statusFilter = input.statuses ? new Set<ClassroomGroupStatus>(input.statuses) : null;

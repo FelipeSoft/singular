@@ -85,6 +85,8 @@ export class AssignClassroomTeacherService implements AssignClassroomTeacherUseC
     group.assignTeacher(input.subjectId, input.teacherId);
 
     await repo.save(group, {
+      aggregateType: 'CLASSROOM_GROUP',
+      aggregateId: group.classroomGroupId,
       eventType: AcademicCatalogAuditEventType.CLASSROOM_TEACHER_ASSIGNED,
       previousStatus,
       newStatus: group.status,

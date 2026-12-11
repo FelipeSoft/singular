@@ -43,6 +43,8 @@ export class ReserveClassroomSeatService implements ReserveClassroomSeatUseCase 
     group.reserveSeat();
 
     await repo.save(group, {
+      aggregateType: 'CLASSROOM_GROUP',
+      aggregateId: group.classroomGroupId,
       eventType: AcademicCatalogAuditEventType.CLASSROOM_SEAT_RESERVED,
       previousStatus,
       newStatus: group.status,

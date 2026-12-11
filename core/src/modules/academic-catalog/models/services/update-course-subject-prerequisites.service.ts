@@ -43,6 +43,8 @@ export class UpdateCourseSubjectPrerequisitesService
     course.updateSubjectPrerequisites(input.subjectId, input.prerequisiteSubjectIds);
 
     await repo.save(course, {
+      aggregateType: 'COURSE',
+      aggregateId: course.courseId,
       eventType: AcademicCatalogAuditEventType.COURSE_SUBJECT_PREREQUISITES_UPDATED,
       previousStatus,
       newStatus: course.status,

@@ -37,6 +37,8 @@ export class ReleaseClassroomSeatService implements ReleaseClassroomSeatUseCase 
     group.releaseSeat();
 
     await repo.save(group, {
+      aggregateType: 'CLASSROOM_GROUP',
+      aggregateId: group.classroomGroupId,
       eventType: AcademicCatalogAuditEventType.CLASSROOM_SEAT_RELEASED,
       previousStatus,
       newStatus: group.status,

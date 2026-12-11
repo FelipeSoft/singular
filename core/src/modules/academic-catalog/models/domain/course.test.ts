@@ -91,7 +91,7 @@ describe('Course domain (UT-CAT-01, UT-CAT-02)', () => {
 
     expect(() =>
       course.updateSubjectPrerequisites(subjA.subjectId, [subjC.subjectId]),
-    ).toThrowError(expect.objectContaining({ code: 'ACADEMIC_CATALOG_INVALID_PREREQUISITES' }));
+    ).toThrowError(expect.objectContaining({ code: 'ACADEMIC_CATALOG_CIRCULAR_PREREQUISITE' }));
 
     expect(course.totalWorkloadHours).toBe(180);
   });

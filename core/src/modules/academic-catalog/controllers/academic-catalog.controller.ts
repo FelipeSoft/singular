@@ -5,7 +5,7 @@ import { parsePagination } from '../../../shared/http/pagination';
 import { HttpProblemError } from '../../../shared/http/problem';
 import type { CourseStatus } from '../models/domain/course';
 import type { ClassroomGroupStatus } from '../models/domain/classroom-group';
-import { isUserRole, UserRole } from '../models/domain/user-role';
+import { isUserRole, UserRole } from '../../identity-access-management/facades/iam-contract';
 import type {
   ActivateCourseUseCase,
   AddCourseSubjectUseCase,

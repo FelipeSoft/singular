@@ -37,6 +37,8 @@ export class CancelClassroomGroupService implements CancelClassroomGroupUseCase 
     group.cancel();
 
     await repo.save(group, {
+      aggregateType: 'CLASSROOM_GROUP',
+      aggregateId: group.classroomGroupId,
       eventType: AcademicCatalogAuditEventType.CLASSROOM_GROUP_CANCELLED,
       previousStatus,
       newStatus: group.status,

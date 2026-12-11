@@ -50,6 +50,8 @@ export class AddCourseSubjectService implements AddCourseSubjectUseCase {
     });
 
     await repo.save(course, {
+      aggregateType: 'COURSE',
+      aggregateId: course.courseId,
       eventType: AcademicCatalogAuditEventType.COURSE_SUBJECT_ADDED,
       previousStatus,
       newStatus: course.status,

@@ -55,6 +55,8 @@ export class UpdateCourseDetailsService implements UpdateCourseDetailsUseCase {
     course.updateDetails(normalizedName, input.description ?? null);
 
     await repo.save(course, {
+      aggregateType: 'COURSE',
+      aggregateId: course.courseId,
       eventType: AcademicCatalogAuditEventType.COURSE_UPDATED,
       previousStatus,
       newStatus: course.status,

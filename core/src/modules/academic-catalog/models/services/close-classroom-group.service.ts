@@ -37,6 +37,8 @@ export class CloseClassroomGroupService implements CloseClassroomGroupUseCase {
     group.close();
 
     await repo.save(group, {
+      aggregateType: 'CLASSROOM_GROUP',
+      aggregateId: group.classroomGroupId,
       eventType: AcademicCatalogAuditEventType.CLASSROOM_GROUP_CLOSED,
       previousStatus,
       newStatus: group.status,

@@ -41,6 +41,8 @@ export class ActivateCourseService implements ActivateCourseUseCase {
     course.activate();
 
     await repo.save(course, {
+      aggregateType: 'COURSE',
+      aggregateId: course.courseId,
       eventType: AcademicCatalogAuditEventType.COURSE_ACTIVATED,
       previousStatus,
       newStatus: course.status,

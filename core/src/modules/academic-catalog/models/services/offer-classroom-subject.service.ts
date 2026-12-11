@@ -93,6 +93,8 @@ export class OfferClassroomSubjectService implements OfferClassroomSubjectUseCas
     group.offerSubject(input.subjectId, input.teacherId, normalizedSlot);
 
     await repo.save(group, {
+      aggregateType: 'CLASSROOM_GROUP',
+      aggregateId: group.classroomGroupId,
       eventType: AcademicCatalogAuditEventType.CLASSROOM_SUBJECT_OFFERED,
       previousStatus,
       newStatus: group.status,
