@@ -1,3 +1,9 @@
+<<<<<<< HEAD
+export interface ValidateActiveStudentEnrollmentInput {
+  studentId: string;
+  classroomGroupId: string;
+  subjectId?: string;
+=======
 import type { EnrollmentProps } from '../models/domain/enrollment-props';
 
 export type { EnrollmentProps } from '../models/domain/enrollment-props';
@@ -17,10 +23,22 @@ export interface ValidateActiveStudentEnrollmentInput {
   studentId: string;
   classroomGroupId: string;
   subjectId?: string | null;
+>>>>>>> 6209c5ea817e9173429e5289248717233c88e784
   correlationId: string;
 }
 
 export interface ValidateActiveStudentEnrollmentOutput {
+<<<<<<< HEAD
+  isActive: boolean;
+  enrollmentId: string | null;
+}
+
+export interface EnrollmentsContract {
+  validateActiveStudentEnrollment(
+    input: ValidateActiveStudentEnrollmentInput,
+  ): Promise<ValidateActiveStudentEnrollmentOutput>;
+}
+=======
   hasActiveEnrollment: boolean;
   enrollmentId: string | null;
 }
@@ -67,3 +85,4 @@ export interface EnrollmentsContract {
   hasActiveEnrollmentsForSubject(input: HasActiveEnrollmentsForSubjectInput): Promise<HasActiveEnrollmentsForSubjectOutput>;
   getEnrollmentSnapshotsForReport(input: GetEnrollmentSnapshotsForReportInput): Promise<GetEnrollmentSnapshotsForReportOutput>;
 }
+>>>>>>> 6209c5ea817e9173429e5289248717233c88e784

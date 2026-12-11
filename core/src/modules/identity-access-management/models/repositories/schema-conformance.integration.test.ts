@@ -16,16 +16,17 @@ import {
 // Caminho da spec: SPEC_SCHEMA_PATH (se definido) > layout do monorepo (core/ ao lado de ../../singular-specs) > ./specs.
 const SPEC_CANDIDATES = [
   process.env.SPEC_SCHEMA_PATH,
-  resolve(process.cwd(), "../../singular-specs/specs/02-database-schema.md"),
-  resolve(process.cwd(), "specs/02-database-schema.md"),
-].filter(
-  (candidate): candidate is string =>
-    typeof candidate === "string" && candidate.length > 0,
-);
+  resolve(process.cwd(), '../../singular-specs/specs/02-database-schema.md'),
+  resolve(process.cwd(), 'specs/02-database-schema.md'),
+].filter((candidate): candidate is string => typeof candidate === 'string' && candidate.length > 0);
 const SPEC_PATH =
   SPEC_CANDIDATES.find((candidate) => existsSync(candidate)) ??
   SPEC_CANDIDATES[0] ??
-  "specs/02-database-schema.md";
+  'specs/02-database-schema.md';
+
+const IAM_TABLES = new Set(['users', 'iam_audit_events']);
+const IAM_ENUMS = new Set(['user_role', 'user_status']);
+
 const IAM_STATEMENT_PATTERNS = [
   /^CREATE TYPE user_role\b/i,
   /^CREATE TYPE user_status\b/i,
@@ -63,7 +64,6 @@ async function describeSchema(target: TestDatabase) {
      WHERE c.conrelid IN ('users'::regclass, 'iam_audit_events'::regclass)
      ORDER BY 1, 2, 3`);
 
-  // Índices "avulsos" (os que sustentam PK/UNIQUE já são cobertos por pg_constraint).
   const indexes = await q(`
     SELECT i.tablename AS table_name, i.indexname, i.indexdef
       FROM pg_indexes i
@@ -79,15 +79,23 @@ async function describeSchema(target: TestDatabase) {
      WHERE t.typname IN ('user_role', 'user_status')
      GROUP BY t.typname ORDER BY 1`);
 
+  const constraintRows = await q(`
+    SELECT c.conrelid::regclass::text AS table_name, c.conname
+      FROM pg_constraint c
+     WHERE c.connamespace = 'public'::regnamespace
+     ORDER BY 2`);
+     
   const constraintNames = await q(`
     SELECT conname FROM pg_constraint WHERE conrelid IN ('users'::regclass, 'iam_audit_events'::regclass) ORDER BY 1`);
 
   return {
-    columns,
-    constraints,
-    indexes,
-    enums,
-    constraintNames: constraintNames.map((r) => r.conname as string),
+    columns: columns.filter((c) => IAM_TABLES.has(c.table_name as string)),
+    constraints: constraints.filter((c) => IAM_TABLES.has(c.table_name as string)),
+    indexes: indexes.filter((i) => IAM_TABLES.has(i.table_name as string)),
+    enums: enums.filter((e) => IAM_ENUMS.has(e.typname as string)),
+    constraintNames: constraintRows
+      .filter((r) => IAM_TABLES.has(r.table_name as string))
+      .map((r) => r.conname as string),
   };
 }
 
@@ -129,6 +137,12 @@ describe("IT-DB-03 — Conformidade do schema Drizzle com specs/02-database-sche
     expect(migratedSchema.columns).toEqual(specSchema.columns);
   });
 
+  it('coluna aprovada `iam_audit_events.details` é JSONB NOT NULL DEFAULT \'{}\'', () => {
+    const details = migratedSchema.columns.find(
+      (c) => c.table_name === 'iam_audit_events' && c.column_name === 'details',
+    );
+    expect(details).toMatchObject({ udt_name: 'jsonb', is_nullable: 'NO' });
+  });
   it("coluna aprovada `iam_audit_events.details` é JSONB NOT NULL DEFAULT '{}'", () => {
     const details = migratedSchema.columns.find(
       (c) => c.table_name === "iam_audit_events" && c.column_name === "details",

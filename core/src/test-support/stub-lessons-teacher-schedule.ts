@@ -27,6 +27,12 @@ export class StubLessonsTeacherSchedule implements LessonsTeacherScheduleLookup 
     return this;
   }
 
+  clear(): void {
+    this.calls.length = 0;
+    this.lessonsByTeacher.clear();
+    this.nextFailure = null;
+  }
+
   async hasScheduledLessonsForTeacher(input: HasScheduledLessonsForTeacherInput): Promise<HasScheduledLessonsForTeacherOutput> {
     if (typeof input.memberId !== 'string' || !UUID.test(input.memberId)) throw new Error('Invalid memberId: expected a UUID');
     if (typeof input.correlationId !== 'string' || !UUID.test(input.correlationId)) {

@@ -10,6 +10,7 @@ import * as enrollmentsSchema from "../modules/enrollments/models/repositories/s
 export const schema = { ...iamSchema, ...peopleSchema, ...enrollmentsSchema };
 
 export interface TestDatabase {
+  [x: string]: any;
   name: string;
   pool: pg.Pool;
   db: NodePgDatabase<typeof schema>;

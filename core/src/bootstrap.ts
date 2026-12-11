@@ -1,7 +1,24 @@
-import type { FastifyInstance } from "fastify";
-import { sql } from "drizzle-orm";
-import type { Logger } from "pino";
-import { buildApp } from "./app";
+import type { FastifyInstance } from 'fastify';
+import { sql } from 'drizzle-orm';
+import type { Logger } from 'pino';
+import { buildApp } from './app';
+import type { AcademicCatalogContract } from './modules/academic-catalog/facades/academic-catalog-contract';
+import { AttendanceQueryFacade } from './modules/attendance-tracking/facades/attendance-query-facade';
+import { AttendanceTrackingFacade } from './modules/attendance-tracking/facades/attendance-tracking-facade';
+import { DrizzleAbsenceJustificationRepository } from './modules/attendance-tracking/models/repositories/drizzle-absence-justification-repository';
+import { DrizzleAttendanceRepository } from './modules/attendance-tracking/models/repositories/drizzle-attendance-repository';
+import {
+  ApproveAbsenceJustificationService,
+  GetStudentAttendanceSummaryService,
+  ListAbsenceJustificationsService,
+  RecordAttendanceService,
+  RejectAbsenceJustificationService,
+  RequestAbsenceJustificationService,
+  UpdateAttendanceService,
+  type FileUploadConsumerContract,
+  type PeopleManagementContactsContract,
+} from './modules/attendance-tracking/models/services';
+import type { EnrollmentsContract } from './modules/enrollments/facades/enrollments-contract';
 import type { AcademicCatalogClassroomEnrollmentContract } from "./modules/academic-catalog/facades/classroom-enrollment-contract";
 import type { AttendanceTrackingEnrollmentContract } from "./modules/attendance-tracking/facades/enrollment-attendance-contract";
 import { EnrollmentsFacade } from "./modules/enrollments/facades/enrollments-facade";
@@ -41,7 +58,11 @@ import {
   InactivateUserService,
   ListUsersService,
   UpdateCredentialsService,
-} from "./modules/identity-access-management/models/services";
+} from './modules/identity-access-management/models/services';
+import type { LessonsContract } from './modules/lessons/facades/lessons-contract';
+import { StubAcademicCatalogFacade } from './test-support/stub-academic-catalog-facade';
+import { StubEnrollmentsFacade } from './test-support/stub-enrollments-facade';
+import { StubLessonsFacade } from './test-support/stub-lessons-facade';
 import type { LessonsTeacherScheduleLookup } from "./modules/lessons/facades/teacher-schedule-contract";
 import type { PeopleManagementMemberLookup } from "./modules/people-management/facades/member-lookup-contract";
 import type { AppConfig } from "./shared/config";
@@ -58,7 +79,6 @@ import {
   RegisterMemberService,
   UpdateMemberDetailsService,
 } from "./modules/people-management/models/services";
-import type { LessonsPeopleContract } from "./modules/lessons/facades/lessons-contract";
 
 export interface EnrollmentDependencies {
   academicCatalog: AcademicCatalogClassroomEnrollmentContract;
@@ -71,11 +91,17 @@ export interface BootstrapDependencies {
   config: AppConfig;
   db: DrizzleDatabase;
   logger: Logger;
-  lessonsPeople?: LessonsPeopleContract;
   peopleManagement: PeopleManagementMemberLookup;
+  /** Override opcional para contatos; por padrão usa a facade real de People Management. */
+  peopleManagementContacts?: PeopleManagementContactsContract;
+  /** Facades externas opcionais (usam stubs tipados até os respectivos slices serem integrados). */
+  lessons: LessonsContract;
+  lessonsPeople: LessonsTeacherScheduleLookup;
+  enrollments?: EnrollmentsContract;
+  enrollmentDependencies: EnrollmentDependencies;
+  academicCatalog?: AcademicCatalogContract;
+  fileUpload?: FileUploadConsumerContract;
   /** Facade de Lessons (stub que responde como a real até o BC Lessons existir, ADR-023/ADR-033). */
-  lessons: LessonsTeacherScheduleLookup;
-  enrollments: EnrollmentDependencies;
 }
 
 export interface Application {
@@ -89,6 +115,21 @@ export interface Application {
     removeSubject: RemoveEnrollmentSubjectService;
     getEnrollment: GetEnrollmentService;
   };
+  people: {
+    registerMember: RegisterMemberService;
+    linkUserToMember: LinkUserToMemberService;
+    updateMemberDetails: UpdateMemberDetailsService;
+    inactivateMember: InactivateMemberService;
+    reactivateMember: ReactivateMemberService;
+    getMember: GetMemberService;
+    listMembers: ListMembersService;
+    tokenVerifier: AccessTokenVerifier;
+    cookieName: string;
+  };
+  /** Facade pública de escrita do Attendance Tracking (para Lessons e Enrollments). */
+  attendanceTrackingFacade: AttendanceTrackingFacade;
+  /** Facade pública de leitura do Attendance Tracking (para Enrollments e Reports). */
+  attendanceQueryFacade: AttendanceQueryFacade;
 }
 
 /**
@@ -110,6 +151,7 @@ export async function bootstrap(
   const tokenSigner = new TokenSignerFacade(tokenConfig);
   const tokenVerifier = new AccessTokenVerifier(tokenConfig);
 
+  // --- Identity & Access Management ---
   const userRepository = new DrizzleORMUserRepository(db);
   const iamQueryFacade = new IamQueryFacade(userRepository);
 
@@ -121,7 +163,7 @@ export async function bootstrap(
   const inactivateUser = new InactivateUserService(
     userRepository,
     deps.peopleManagement,
-    deps.lessons,
+    deps.lessonsPeople,
   );
   const activateUser = new ActivateUserService(userRepository);
   const listUsers = new ListUsersService(userRepository);
@@ -148,7 +190,7 @@ export async function bootstrap(
     peopleManagementLookup,
   );
 
-  const lessonsPeople: LessonsPeopleContract = deps.lessonsPeople ?? {
+  const lessonsPeople: LessonsTeacherScheduleLookup = deps.lessonsPeople ?? {
     hasScheduledLessonsForTeacher: async () => ({
       hasBlockingLessons: false,
       lessonIds: [],
@@ -172,7 +214,7 @@ export async function bootstrap(
   const inactivateMember = new InactivateMemberService(
     memberRepository,
     iamFacade,
-    lessonsPeople,
+    deps.lessonsPeople,
   );
   const reactivateMember = new ReactivateMemberService(
     memberRepository,
@@ -181,12 +223,76 @@ export async function bootstrap(
   const getMember = new GetMemberService(peopleQueryFacade);
   const listMembers = new ListMembersService(memberRepository);
 
+  // --- Attendance Tracking ---
+  const peopleManagementContacts: PeopleManagementContactsContract =
+    deps.peopleManagementContacts ?? peopleManagementFacade;
+  const lessonsFacade = deps.lessons ?? new StubLessonsFacade();
+  const attendanceEnrollmentsFacade = deps.enrollments ?? new StubEnrollmentsFacade();
+  const academicCatalogFacade: AcademicCatalogContract =
+    deps.academicCatalog ??
+    (new StubAcademicCatalogFacade() as unknown as AcademicCatalogContract);
+  const fileUploadFacade: FileUploadConsumerContract = deps.fileUpload ?? {
+    async consumeUpload() {
+      // No-op stub até o slice File Upload ser integrado
+    },
+  };
+
+  const attendanceRepository = new DrizzleAttendanceRepository(db);
+  const absenceJustificationRepository = new DrizzleAbsenceJustificationRepository(db);
+  const attendanceTrackingFacade = new AttendanceTrackingFacade(attendanceRepository);
+  const attendanceQueryFacade = new AttendanceQueryFacade(
+    attendanceRepository,
+    absenceJustificationRepository,
+  );
+
+  const recordAttendanceService = new RecordAttendanceService({
+    attendanceRepository,
+    lessonsFacade,
+    enrollmentsFacade: attendanceEnrollmentsFacade,
+  });
+  const updateAttendanceService = new UpdateAttendanceService({
+    attendanceRepository,
+    lessonsFacade,
+    attendanceQueryFacade,
+  });
+  const requestAbsenceJustificationService = new RequestAbsenceJustificationService({
+    attendanceRepository,
+    absenceJustificationRepository,
+    attendanceQueryFacade,
+    lessonsFacade,
+    fileUploadFacade,
+  });
+  const approveAbsenceJustificationService = new ApproveAbsenceJustificationService({
+    attendanceRepository,
+    absenceJustificationRepository,
+    attendanceQueryFacade,
+    lessonsFacade,
+  });
+  const rejectAbsenceJustificationService = new RejectAbsenceJustificationService({
+    attendanceRepository,
+    absenceJustificationRepository,
+    attendanceQueryFacade,
+    lessonsFacade,
+  });
+  const getStudentAttendanceSummaryService = new GetStudentAttendanceSummaryService({
+    attendanceRepository,
+    attendanceQueryFacade,
+    academicCatalogFacade,
+    enrollmentsFacade: attendanceEnrollmentsFacade,
+    lessonsFacade,
+    peopleManagementFacade: peopleManagementContacts,
+  });
+  const listAbsenceJustificationsService = new ListAbsenceJustificationsService({
+    attendanceQueryFacade,
+    peopleManagementFacade: peopleManagementContacts,
+  });
+
   const enrollmentRepository = new DrizzleORMEnrollmentRepository(db);
   const enrollmentQuery = new EnrollmentsQueryFacade(enrollmentRepository);
   const enrollmentCommands = new EnrollmentCommandService(enrollmentRepository);
   const enrollmentsFacade = new EnrollmentsFacade(enrollmentRepository);
   const { academicCatalog, attendanceTracking, lessons, peopleManagement } =
-    deps.enrollments;
+    deps.enrollmentDependencies;
   const updateSubjects = new UpdateEnrollmentSubjectsService(
     enrollmentCommands,
     enrollmentQuery,
@@ -278,12 +384,35 @@ export async function bootstrap(
       tokenVerifier,
       cookieName: config.cookie.name,
     },
+    attendanceTracking: {
+      recordAttendanceService,
+      updateAttendanceService,
+      requestAbsenceJustificationService,
+      approveAbsenceJustificationService,
+      rejectAbsenceJustificationService,
+      getStudentAttendanceSummaryService,
+      listAbsenceJustificationsService,
+    },
   });
+
   return {
     app,
     iamFacade,
     peopleManagementFacade,
     enrollmentsFacade,
     enrollmentServices,
+    attendanceTrackingFacade,
+    attendanceQueryFacade,
+    people: {
+      registerMember,
+      linkUserToMember,
+      updateMemberDetails,
+      inactivateMember,
+      reactivateMember,
+      getMember,
+      listMembers,
+      tokenVerifier,
+      cookieName: config.cookie.name,
+    },
   };
 }

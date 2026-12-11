@@ -75,7 +75,7 @@ async function main(): Promise<void> {
     logger,
     peopleManagement: unlinkedMembers,
     lessons: noScheduledLessons,
-    enrollments: enrollmentDependencies,
+    enrollmentDependencies,
   });
 
   const shutdown = async (signal: string): Promise<void> => {

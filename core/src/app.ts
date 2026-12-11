@@ -1,29 +1,24 @@
-import cookie from "@fastify/cookie";
-import cors from "@fastify/cors";
-import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
-import type { Logger } from "pino";
+import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
+import type { Logger } from 'pino';
 import {
-  registerEnrollmentsRoutes,
-  type EnrollmentsControllerDeps,
-} from "./modules/enrollments/controllers/enrollments.controller";
-import {
-  registerIamRoutes,
-  type IamControllerDeps,
-} from "./modules/identity-access-management/controllers/iam.controller";
+  createAttendanceTrackingController,
+  type AttendanceTrackingControllerDeps,
+} from './modules/attendance-tracking/controllers/attendance-tracking.controller';
+import { registerEnrollmentsRoutes, type EnrollmentsControllerDeps } from './modules/enrollments/controllers/enrollments.controller';
+import { registerIamRoutes, type IamControllerDeps } from './modules/identity-access-management/controllers/iam.controller';
+import { resolveCorrelationId, runWithCorrelationId, CORRELATION_HEADER } from './shared/correlation';
+import { installProblemHandlers } from './shared/http/error-handler';
 import {
   registerPeopleManagementRoutes,
   type PeopleManagementControllerDeps,
 } from "./modules/people-management/controllers/people-management.controller";
-import {
-  resolveCorrelationId,
-  runWithCorrelationId,
-  CORRELATION_HEADER,
-} from "./shared/correlation";
-import { installProblemHandlers } from "./shared/http/error-handler";
 
 export interface AppOptions {
   logger: Logger;
   iam: IamControllerDeps;
+  attendanceTracking: AttendanceTrackingControllerDeps;
   people: PeopleManagementControllerDeps;
   enrollments?: EnrollmentsControllerDeps;
   corsOrigins?: string[];
@@ -88,6 +83,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   registerIamRoutes(app, options.iam);
+  await app.register(createAttendanceTrackingController(options.attendanceTracking));
+
   registerPeopleManagementRoutes(app, options.people);
   if (options.enrollments) registerEnrollmentsRoutes(app, options.enrollments);
   return app;

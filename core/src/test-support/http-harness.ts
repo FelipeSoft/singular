@@ -10,6 +10,7 @@ import { UserStatus } from '../modules/identity-access-management/models/domain/
 import type { AppConfig } from '../shared/config';
 import { createLogger } from '../shared/logger';
 import { StubAcademicCatalogFacade } from './stub-academic-catalog-facade';
+import { StubEnrollmentsFacade } from './stub-enrollments-facade';
 import { StubAttendanceTrackingFacade } from './stub-attendance-tracking-facade';
 import { StubLessonsFacade } from './stub-lessons-facade';
 import { StubPeopleManagementFacade } from './stub-people-management-facade';
@@ -68,9 +69,17 @@ export async function createHttpHarness(database: TestDatabase, config: AppConfi
   const lessons = new StubLessonsFacade();
   const academicCatalog = new StubAcademicCatalogFacade();
   const attendanceTracking = new StubAttendanceTrackingFacade();
+  const enrollments = new StubEnrollmentsFacade();
   const { app, enrollmentServices } = await bootstrap({
     config, db: database.db, logger, peopleManagement: people, lessons,
-    enrollments: { academicCatalog, attendanceTracking, lessons, peopleManagement: people },
+    lessonsPeople: lessons,
+    enrollments,
+    enrollmentDependencies: {
+      academicCatalog,
+      attendanceTracking,
+      lessons,
+      peopleManagement: people,
+    },
   });
   await app.ready();
   const repository = new DrizzleORMUserRepository(database.db);
