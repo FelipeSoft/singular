@@ -17,18 +17,27 @@ it('IT-FAC-27 limita o lote, omite IDs desconhecidos e formata apenas os campos 
   ] as const;
   for (const [index, [phoneNumber]] of formats.entries()) {
     const memberId = ids[index]!;
-    people.seedMember({ memberId, userId: null, role: 'STUDENT', status: 'ACTIVE', fullName: 'Aluno' },
-      { email: 'student@example.test', phoneCountryCode: '55', phoneAreaCode: '19', phoneNumber });
+    people.seedMember({
+      memberId,
+      userId: null,
+      role: 'STUDENT',
+      status: 'ACTIVE',
+      fullName: 'Aluno',
+      email: 'student@example.test',
+      phoneCountryCode: '55',
+      phoneAreaCode: '19',
+      phoneNumber,
+    } as Parameters<StubPeopleManagementFacade['seedMember']>[0]);
   }
   await expect(people.getMemberContacts({ memberIds: [], correlationId })).rejects.toThrow();
-  await expect(people.getMemberContacts({ memberIds: [...ids, uuidv7()], correlationId })).rejects.toThrow();
-  await expect(people.getMemberContacts({ memberIds: [ids[0]!], correlationId })).resolves.toEqual({
+  await expect(people.getMemberContacts({ memberIds: [...ids, uuidv7()] as never, correlationId })).rejects.toThrow();
+  await expect(people.getMemberContacts({ memberIds: [ids[0]!] as never, correlationId })).resolves.toEqual({
     contacts: [{ memberId: ids[0], fullName: 'Aluno', email: 'student@example.test', phone: formats[0][1] }],
   });
-  const { contacts } = await people.getMemberContacts({ memberIds: ids, correlationId });
+  const { contacts } = await people.getMemberContacts({ memberIds: ids as never, correlationId });
   expect(contacts).toEqual(formats.map(([, phone], index) => ({ memberId: ids[index], phone, fullName: 'Aluno', email: 'student@example.test' })));
   contacts[0]!.phone = 'mutated';
-  expect((await people.getMemberContacts({ memberIds: [ids[0]!], correlationId })).contacts[0]?.phone).toBe(formats[0][1]);
+  expect((await people.getMemberContacts({ memberIds: [ids[0]!], correlationId })).contacts[0]?.phone as string).toEqual(formats[0][1]);
 });
 
 describe('StubPeopleManagementFacade (stub ESTRITO de findMemberByUserId — TODO(step5): trocar pela Facade real)', () => {

@@ -18,7 +18,7 @@ export interface PeopleManagementContactsContract {
   getMemberContacts(input: {
     memberIds: string[];
     correlationId: string;
-  }): Promise<MemberContactDto[]>;
+  }): Promise<{ contacts: MemberContactDto[] }>;
 }
 
 export interface GetStudentAttendanceSummaryInput {
@@ -202,7 +202,7 @@ export class GetStudentAttendanceSummaryService {
         memberIds: distinctMemberIds,
         correlationId: input.correlationId,
       });
-      for (const contact of contacts) {
+      for (const contact of contacts.contacts) {
         contactByMemberId.set(contact.memberId, contact);
       }
     }

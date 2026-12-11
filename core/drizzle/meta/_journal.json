@@ -12,13 +12,22 @@
     {
       "idx": 1,
       "version": "7",
-<<<<<<< HEAD
       "when": 1796856950003,
       "tag": "0001_long_dagger",
-=======
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
       "when": 1796859265944,
       "tag": "0001_warm_centennial",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796947406594,
+      "tag": "0002_ambitious_maelstrom",
       "breakpoints": true
     }
   ]

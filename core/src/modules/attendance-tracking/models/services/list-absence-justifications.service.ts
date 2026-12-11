@@ -97,7 +97,7 @@ export class ListAbsenceJustificationsService {
         memberIds: distinctMemberIds,
         correlationId: input.correlationId,
       });
-      for (const contact of contacts) {
+      for (const contact of contacts.contacts) {
         contactByMemberId.set(contact.memberId, contact);
       }
     }

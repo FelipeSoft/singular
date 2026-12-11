@@ -1,5 +1,12 @@
 import { validate as isUuid } from 'uuid';
 import type {
+  AcademicCatalogContract,
+  GetAttendanceMinimumThresholdInput,
+  GetAttendanceMinimumThresholdOutput,
+  ValidateTeacherScopeInput,
+  ValidateTeacherScopeOutput,
+} from '../modules/academic-catalog/facades/academic-catalog-contract';
+import type {
   AcademicCatalogClassroomEnrollmentContract, ClassroomGroupStatus, GetClassroomSeatStateInput,
   GetClassroomSeatStateOutput, GetTermMinimumRequirementsInput, ReleaseClassroomSeatInput, ReserveClassroomSeatInput,
   ReserveClassroomSeatOutput, TermMinimumRequirementsOutput, ValidateEnrollmentSelectionInput, ValidateEnrollmentSelectionOutput,
@@ -16,11 +23,17 @@ interface ClassroomFixture {
   offerings: Record<string, { scheduleSlot: string; prerequisiteIds?: string[] }>;
 }
 
+interface TeacherScopeFixture {
+  teacherId: string;
+  classroomGroupId?: string;
+  subjectId?: string;
+}
+
 function catalogError(code: string): Error {
   return Object.assign(new Error(code), { code });
 }
 
-export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnrollmentContract {
+export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnrollmentContract, AcademicCatalogContract {
   readonly selections: ValidateEnrollmentSelectionInput[] = [];
   readonly seatReads: GetClassroomSeatStateInput[] = [];
   readonly reserves: Array<{ input: ReserveClassroomSeatInput; transaction: TransactionContext | undefined }> = [];
@@ -29,6 +42,8 @@ export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnroll
   private readonly classrooms = new Map<string, ClassroomFixture>();
   private readonly courses = new Map<string, 'ACTIVE' | 'INACTIVE'>();
   private readonly minimums = new Map<string, TermMinimumRequirementsOutput>();
+  private readonly teacherScopes: TeacherScopeFixture[] = [];
+  private readonly attendanceMinimums = new Map<string, number>();
   private readonly commands = new Map<string, { type: 'reserve' | 'release'; target: string; result: ReserveClassroomSeatOutput }>();
   private nextReleaseFailure: Error | undefined;
   private nextReserveFailure: Error | undefined;
@@ -48,6 +63,22 @@ export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnroll
     return this;
   }
 
+  seedTeacherScope(scope: TeacherScopeFixture): this {
+    this.teacherScopes.push({ ...scope });
+    return this;
+  }
+
+  seedAttendanceMinimumThreshold(
+    minimumAttendancePercentage: number,
+    scope: Pick<TeacherScopeFixture, 'classroomGroupId' | 'subjectId'> = {},
+  ): this {
+    this.attendanceMinimums.set(
+      `${scope.classroomGroupId ?? '*'}:${scope.subjectId ?? '*'}`,
+      minimumAttendancePercentage,
+    );
+    return this;
+  }
+
   classroom(classroomGroupId: string): ClassroomFixture | undefined {
     return structuredClone(this.classrooms.get(classroomGroupId));
   }
@@ -60,6 +91,78 @@ export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnroll
   failNextReserveWith(error: Error): this {
     this.nextReserveFailure = error;
     return this;
+  }
+
+  clear(): void {
+    this.selections.length = 0;
+    this.seatReads.length = 0;
+    this.reserves.length = 0;
+    this.releases.length = 0;
+    this.minimumReads.length = 0;
+    this.classrooms.clear();
+    this.courses.clear();
+    this.minimums.clear();
+    this.teacherScopes.length = 0;
+    this.attendanceMinimums.clear();
+    this.commands.clear();
+    this.nextReleaseFailure = undefined;
+    this.nextReserveFailure = undefined;
+  }
+
+  async getAttendanceMinimumThreshold(
+    input: GetAttendanceMinimumThresholdInput,
+  ): Promise<GetAttendanceMinimumThresholdOutput> {
+    this.validateIds(
+      input.correlationId,
+      ...(input.classroomGroupId ? [input.classroomGroupId] : []),
+      ...(input.subjectId ? [input.subjectId] : []),
+    );
+    const exactKey = `${input.classroomGroupId ?? '*'}:${input.subjectId ?? '*'}`;
+    const classroomKey = `${input.classroomGroupId ?? '*'}:*`;
+    const subjectKey = `*:${input.subjectId ?? '*'}`;
+    return {
+      minimumAttendancePercentage:
+        this.attendanceMinimums.get(exactKey) ??
+        this.attendanceMinimums.get(classroomKey) ??
+        this.attendanceMinimums.get(subjectKey) ??
+        this.attendanceMinimums.get('*:*') ??
+        75,
+    };
+  }
+
+  async validateTeacherScope(
+    input: ValidateTeacherScopeInput,
+  ): Promise<ValidateTeacherScopeOutput> {
+    this.validateIds(
+      input.teacherId,
+      input.correlationId,
+      ...(input.classroomGroupId ? [input.classroomGroupId] : []),
+      ...(input.subjectId ? [input.subjectId] : []),
+    );
+    const matches = this.teacherScopes.filter(
+      (scope) =>
+        scope.teacherId.toLowerCase() === input.teacherId.toLowerCase() &&
+        (!input.classroomGroupId ||
+          scope.classroomGroupId?.toLowerCase() ===
+            input.classroomGroupId.toLowerCase()) &&
+        (!input.subjectId ||
+          scope.subjectId?.toLowerCase() === input.subjectId.toLowerCase()),
+    );
+    return {
+      hasAccess: matches.length > 0,
+      allowedClassroomGroupIds: [
+        ...new Set(
+          matches.flatMap((scope) =>
+            scope.classroomGroupId ? [scope.classroomGroupId] : [],
+          ),
+        ),
+      ],
+      allowedSubjectIds: [
+        ...new Set(
+          matches.flatMap((scope) => (scope.subjectId ? [scope.subjectId] : [])),
+        ),
+      ],
+    };
   }
 
   async validateEnrollmentSelection(input: ValidateEnrollmentSelectionInput): Promise<ValidateEnrollmentSelectionOutput> {

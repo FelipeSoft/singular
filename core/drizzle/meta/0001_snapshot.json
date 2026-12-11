@@ -1,14 +1,9 @@
 {
-<<<<<<< HEAD
-  "id": "4f90d263-a4e9-4fee-9f0c-7fa04d5b3d06",
-=======
   "id": "5e2d7197-9cf9-4f2b-9b34-fa59d9963a15",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
   "prevId": "51d5ebae-04ac-4fc1-ba10-5615e8bb5bed",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-<<<<<<< HEAD
     "public.absence_justifications": {
       "name": "absence_justifications",
       "schema": "",
@@ -169,10 +164,6 @@
     },
     "public.attendance_events": {
       "name": "attendance_events",
-=======
-    "public.enrollment_events": {
-      "name": "enrollment_events",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
       "schema": "",
       "columns": {
         "event_id": {
@@ -181,13 +172,8 @@
           "primaryKey": true,
           "notNull": true
         },
-<<<<<<< HEAD
         "attendance_id": {
           "name": "attendance_id",
-=======
-        "enrollment_id": {
-          "name": "enrollment_id",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -200,33 +186,20 @@
         },
         "previous_status": {
           "name": "previous_status",
-<<<<<<< HEAD
           "type": "attendance_status",
-=======
-          "type": "enrollment_status",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": false
         },
         "new_status": {
           "name": "new_status",
-<<<<<<< HEAD
           "type": "attendance_status",
-=======
-          "type": "enrollment_status",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },
-<<<<<<< HEAD
         "reason": {
           "name": "reason",
-=======
-        "status_reason": {
-          "name": "status_reason",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -249,28 +222,6 @@
           "primaryKey": false,
           "notNull": true
         },
-<<<<<<< HEAD
-=======
-        "command_type": {
-          "name": "command_type",
-          "type": "varchar(60)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "command_event": {
-          "name": "command_event",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "replay_result": {
-          "name": "replay_result",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
         "occurred_at": {
           "name": "occurred_at",
           "type": "timestamp with time zone",
@@ -280,56 +231,11 @@
         }
       },
       "indexes": {
-<<<<<<< HEAD
         "idx_attendance_events_attendance_id": {
           "name": "idx_attendance_events_attendance_id",
           "columns": [
             {
               "expression": "attendance_id",
-=======
-        "uq_enrollment_events_idempotency_key": {
-          "name": "uq_enrollment_events_idempotency_key",
-          "columns": [
-            {
-              "expression": "idempotency_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"enrollment_events\".\"command_event\"",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "uq_enrollment_events_key_type": {
-          "name": "uq_enrollment_events_key_type",
-          "columns": [
-            {
-              "expression": "idempotency_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "event_type",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_enrollment_events_enrollment_id": {
-          "name": "idx_enrollment_events_enrollment_id",
-          "columns": [
-            {
-              "expression": "enrollment_id",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -348,7 +254,6 @@
         }
       },
       "foreignKeys": {
-<<<<<<< HEAD
         "attendance_events_attendance_id_attendances_attendance_id_fk": {
           "name": "attendance_events_attendance_id_attendances_attendance_id_fk",
           "tableFrom": "attendance_events",
@@ -358,24 +263,12 @@
           ],
           "columnsTo": [
             "attendance_id"
-=======
-        "enrollment_events_enrollment_id_fkey": {
-          "name": "enrollment_events_enrollment_id_fkey",
-          "tableFrom": "enrollment_events",
-          "tableTo": "enrollments",
-          "columnsFrom": [
-            "enrollment_id"
-          ],
-          "columnsTo": [
-            "enrollment_id"
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-<<<<<<< HEAD
       "uniqueConstraints": {
         "uq_attendance_events_idempotency_key": {
           "name": "uq_attendance_events_idempotency_key",
@@ -385,131 +278,40 @@
           ]
         }
       },
-=======
-      "uniqueConstraints": {},
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-<<<<<<< HEAD
     "public.attendances": {
       "name": "attendances",
       "schema": "",
       "columns": {
         "attendance_id": {
           "name": "attendance_id",
-=======
-    "public.enrollments": {
-      "name": "enrollments",
-      "schema": "",
-      "columns": {
-        "enrollment_id": {
-          "name": "enrollment_id",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
           "type": "uuid",
           "primaryKey": true,
           "notNull": true
         },
         "status": {
           "name": "status",
-<<<<<<< HEAD
           "type": "attendance_status",
-=======
-          "type": "enrollment_status",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'PENDING'"
         },
-<<<<<<< HEAD
         "lesson_id": {
           "name": "lesson_id",
-=======
-        "student_id": {
-          "name": "student_id",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-<<<<<<< HEAD
         "member_id": {
           "name": "member_id",
-=======
-        "course_id": {
-          "name": "course_id",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-<<<<<<< HEAD
-=======
-        "classroom_group_id": {
-          "name": "classroom_group_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "subject_ids": {
-          "name": "subject_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
-        },
-        "sort_key": {
-          "name": "sort_key",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status_reason": {
-          "name": "status_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lock_request_status": {
-          "name": "lock_request_status",
-          "type": "enrollment_lock_request_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lock_request_reason": {
-          "name": "lock_request_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lock_request_response": {
-          "name": "lock_request_response",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lock_requested_at": {
-          "name": "lock_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lock_request_decided_at": {
-          "name": "lock_request_decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lock_request_decided_by_id": {
-          "name": "lock_request_decided_by_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
         "idempotency_key": {
           "name": "idempotency_key",
           "type": "uuid",
@@ -532,40 +334,11 @@
         }
       },
       "indexes": {
-<<<<<<< HEAD
         "idx_attendances_member_status": {
           "name": "idx_attendances_member_status",
           "columns": [
             {
               "expression": "member_id",
-=======
-        "idx_enrollments_student_sort_key": {
-          "name": "idx_enrollments_student_sort_key",
-          "columns": [
-            {
-              "expression": "student_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sort_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_enrollments_classroom_status": {
-          "name": "idx_enrollments_classroom_status",
-          "columns": [
-            {
-              "expression": "classroom_group_id",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -581,92 +354,11 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-<<<<<<< HEAD
-=======
-        },
-        "idx_enrollments_created_at": {
-          "name": "idx_enrollments_created_at",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            },
-            {
-              "expression": "enrollment_id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_enrollments_lock_request": {
-          "name": "idx_enrollments_lock_request",
-          "columns": [
-            {
-              "expression": "lock_request_status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lock_requested_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            },
-            {
-              "expression": "enrollment_id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"enrollments\".\"lock_request_status\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "uq_enrollments_active_or_pending_per_term": {
-          "name": "uq_enrollments_active_or_pending_per_term",
-          "columns": [
-            {
-              "expression": "student_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "classroom_group_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sort_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"enrollments\".\"status\" IN ('PENDING', 'ACTIVE')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-<<<<<<< HEAD
         "uq_attendances_lesson_member": {
           "name": "uq_attendances_lesson_member",
           "nullsNotDistinct": false,
@@ -677,10 +369,6 @@
         },
         "uq_attendances_idempotency_key": {
           "name": "uq_attendances_idempotency_key",
-=======
-        "uq_enrollments_idempotency_key": {
-          "name": "uq_enrollments_idempotency_key",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
           "nullsNotDistinct": false,
           "columns": [
             "idempotency_key"
@@ -688,36 +376,7 @@
         }
       },
       "policies": {},
-<<<<<<< HEAD
       "checkConstraints": {},
-=======
-      "checkConstraints": {
-        "enrollments_subject_ids_check": {
-          "name": "enrollments_subject_ids_check",
-          "value": "cardinality(\"enrollments\".\"subject_ids\") > 0"
-        },
-        "enrollments_sort_key_check": {
-          "name": "enrollments_sort_key_check",
-          "value": "\"enrollments\".\"sort_key\" >= 1"
-        },
-        "chk_enrollments_lock_request_fields": {
-          "name": "chk_enrollments_lock_request_fields",
-          "value": "(\"enrollments\".\"lock_request_status\" IS NULL) = (\"enrollments\".\"lock_requested_at\" IS NULL)\n    AND (\"enrollments\".\"lock_request_status\" IS NULL) = (\"enrollments\".\"lock_request_reason\" IS NULL)"
-        },
-        "chk_enrollments_lock_request_decision": {
-          "name": "chk_enrollments_lock_request_decision",
-          "value": "\"enrollments\".\"lock_request_status\" IS NULL\n    OR (\"enrollments\".\"lock_request_status\" = 'PENDING') = (\"enrollments\".\"lock_request_decided_at\" IS NULL)"
-        },
-        "chk_enrollments_lock_request_reject_response": {
-          "name": "chk_enrollments_lock_request_reject_response",
-          "value": "\"enrollments\".\"lock_request_status\" IS DISTINCT FROM 'REJECTED'\n    OR \"enrollments\".\"lock_request_response\" IS NOT NULL"
-        },
-        "chk_enrollments_lock_request_pending_active": {
-          "name": "chk_enrollments_lock_request_pending_active",
-          "value": "\"enrollments\".\"lock_request_status\" IS DISTINCT FROM 'PENDING' OR \"enrollments\".\"status\" = 'ACTIVE'"
-        }
-      },
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
       "isRLSEnabled": false
     },
     "public.iam_audit_events": {
@@ -943,21 +602,457 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
+    },
+    "public.enrollment_events": {
+      "name": "enrollment_events",
+      "schema": "",
+      "columns": {
+        "event_id": {
+          "name": "event_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "enrollment_id": {
+          "name": "enrollment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_type": {
+          "name": "event_type",
+          "type": "varchar(60)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "previous_status": {
+          "name": "previous_status",
+          "type": "enrollment_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "new_status": {
+          "name": "new_status",
+          "type": "enrollment_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status_reason": {
+          "name": "status_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "correlation_id": {
+          "name": "correlation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command_type": {
+          "name": "command_type",
+          "type": "varchar(60)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command_event": {
+          "name": "command_event",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "replay_result": {
+          "name": "replay_result",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "uq_enrollment_events_idempotency_key": {
+          "name": "uq_enrollment_events_idempotency_key",
+          "columns": [
+            {
+              "expression": "idempotency_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"enrollment_events\".\"command_event\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_enrollment_events_key_type": {
+          "name": "uq_enrollment_events_key_type",
+          "columns": [
+            {
+              "expression": "idempotency_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_enrollment_events_enrollment_id": {
+          "name": "idx_enrollment_events_enrollment_id",
+          "columns": [
+            {
+              "expression": "enrollment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "enrollment_events_enrollment_id_fkey": {
+          "name": "enrollment_events_enrollment_id_fkey",
+          "tableFrom": "enrollment_events",
+          "tableTo": "enrollments",
+          "columnsFrom": [
+            "enrollment_id"
+          ],
+          "columnsTo": [
+            "enrollment_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.enrollments": {
+      "name": "enrollments",
+      "schema": "",
+      "columns": {
+        "enrollment_id": {
+          "name": "enrollment_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "enrollment_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PENDING'"
+        },
+        "student_id": {
+          "name": "student_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "course_id": {
+          "name": "course_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "classroom_group_id": {
+          "name": "classroom_group_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_ids": {
+          "name": "subject_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "sort_key": {
+          "name": "sort_key",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status_reason": {
+          "name": "status_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lock_request_status": {
+          "name": "lock_request_status",
+          "type": "enrollment_lock_request_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lock_request_reason": {
+          "name": "lock_request_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lock_request_response": {
+          "name": "lock_request_response",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lock_requested_at": {
+          "name": "lock_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lock_request_decided_at": {
+          "name": "lock_request_decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lock_request_decided_by_id": {
+          "name": "lock_request_decided_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_enrollments_student_sort_key": {
+          "name": "idx_enrollments_student_sort_key",
+          "columns": [
+            {
+              "expression": "student_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sort_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_enrollments_classroom_status": {
+          "name": "idx_enrollments_classroom_status",
+          "columns": [
+            {
+              "expression": "classroom_group_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_enrollments_created_at": {
+          "name": "idx_enrollments_created_at",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "enrollment_id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_enrollments_lock_request": {
+          "name": "idx_enrollments_lock_request",
+          "columns": [
+            {
+              "expression": "lock_request_status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lock_requested_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "enrollment_id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"enrollments\".\"lock_request_status\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_enrollments_active_or_pending_per_term": {
+          "name": "uq_enrollments_active_or_pending_per_term",
+          "columns": [
+            {
+              "expression": "student_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "classroom_group_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sort_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"enrollments\".\"status\" IN ('PENDING', 'ACTIVE')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_enrollments_idempotency_key": {
+          "name": "uq_enrollments_idempotency_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "idempotency_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "enrollments_subject_ids_check": {
+          "name": "enrollments_subject_ids_check",
+          "value": "cardinality(\"enrollments\".\"subject_ids\") > 0"
+        },
+        "enrollments_sort_key_check": {
+          "name": "enrollments_sort_key_check",
+          "value": "\"enrollments\".\"sort_key\" >= 1"
+        },
+        "chk_enrollments_lock_request_fields": {
+          "name": "chk_enrollments_lock_request_fields",
+          "value": "(\"enrollments\".\"lock_request_status\" IS NULL) = (\"enrollments\".\"lock_requested_at\" IS NULL)\n    AND (\"enrollments\".\"lock_request_status\" IS NULL) = (\"enrollments\".\"lock_request_reason\" IS NULL)"
+        },
+        "chk_enrollments_lock_request_decision": {
+          "name": "chk_enrollments_lock_request_decision",
+          "value": "\"enrollments\".\"lock_request_status\" IS NULL\n    OR (\"enrollments\".\"lock_request_status\" = 'PENDING') = (\"enrollments\".\"lock_request_decided_at\" IS NULL)"
+        },
+        "chk_enrollments_lock_request_reject_response": {
+          "name": "chk_enrollments_lock_request_reject_response",
+          "value": "\"enrollments\".\"lock_request_status\" IS DISTINCT FROM 'REJECTED'\n    OR \"enrollments\".\"lock_request_response\" IS NOT NULL"
+        },
+        "chk_enrollments_lock_request_pending_active": {
+          "name": "chk_enrollments_lock_request_pending_active",
+          "value": "\"enrollments\".\"lock_request_status\" IS DISTINCT FROM 'PENDING' OR \"enrollments\".\"status\" = 'ACTIVE'"
+        }
+      },
+      "isRLSEnabled": false
     }
   },
   "enums": {
-<<<<<<< HEAD
     "public.absence_justification_status": {
       "name": "absence_justification_status",
-=======
-    "public.enrollment_lock_request_status": {
-      "name": "enrollment_lock_request_status",
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
       "schema": "public",
       "values": [
         "PENDING",
         "APPROVED",
-<<<<<<< HEAD
         "REJECTED"
       ]
     },
@@ -970,22 +1065,6 @@
         "ABSENT",
         "PARTIAL_ABSENCE",
         "EXCUSED_ABSENCE"
-=======
-        "REJECTED",
-        "CANCELED"
-      ]
-    },
-    "public.enrollment_status": {
-      "name": "enrollment_status",
-      "schema": "public",
-      "values": [
-        "PENDING",
-        "ACTIVE",
-        "LOCKED",
-        "CANCELED",
-        "COMPLETED",
-        "FAILED"
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
       ]
     },
     "public.user_role": {
@@ -1004,6 +1083,28 @@
       "values": [
         "ACTIVE",
         "INACTIVE"
+      ]
+    },
+    "public.enrollment_lock_request_status": {
+      "name": "enrollment_lock_request_status",
+      "schema": "public",
+      "values": [
+        "PENDING",
+        "APPROVED",
+        "REJECTED",
+        "CANCELED"
+      ]
+    },
+    "public.enrollment_status": {
+      "name": "enrollment_status",
+      "schema": "public",
+      "values": [
+        "PENDING",
+        "ACTIVE",
+        "LOCKED",
+        "CANCELED",
+        "COMPLETED",
+        "FAILED"
       ]
     }
   },

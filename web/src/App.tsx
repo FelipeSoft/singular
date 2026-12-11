@@ -8,6 +8,7 @@ import { AttendanceRollCallPage } from './attendance/pages/AttendanceRollCallPag
 import { AttendanceTrackingPage } from './attendance/pages/AttendanceTrackingPage'
 import { HomePage } from './pages/home/HomePage'
 import { LoginPage } from './pages/login/LoginPage'
+import { PeoplePage } from './pages/people/PeoplePage'
 import { SettingsPage } from './pages/settings/SettingsPage'
 import { NotFoundPage } from './pages/system/NotFoundPage'
 import { PlaceholderPage } from './pages/system/PlaceholderPage'
@@ -23,8 +24,9 @@ const BUILT = new Set([
   '/frequencia/chamada',
   '/frequencia/acompanhamento',
   '/frequencia/justificar',
+  '/pessoas', 
+  '/usuarios'
 ])
-
 export default function App() {
   const { state, retry } = useSession()
 
@@ -49,6 +51,14 @@ export default function App() {
         }
       >
         <Route index element={<HomePage />} />
+        <Route
+          path="pessoas"
+          element={
+            <RequireRole roles={MANAGER_ROLES}>
+              <PeoplePage />
+            </RequireRole>
+          }
+        />
         <Route
           path="usuarios"
           element={
