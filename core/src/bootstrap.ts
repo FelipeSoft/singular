@@ -1,89 +1,100 @@
 import type { FastifyInstance } from 'fastify';
-import { sql } from 'drizzle-orm';
-import type { Logger } from 'pino';
-import { buildApp } from './app';
-import { IamFacade } from './modules/identity-access-management/facades/iam-facade';
-import { IamQueryFacade } from './modules/identity-access-management/facades/iam-query-facade';
-import { AccessTokenVerifier } from './modules/identity-access-management/facades/access-token-verifier';
-import { TokenSignerFacade } from './modules/identity-access-management/facades/token-signer-facade';
-import { configurePasswordHasher } from './modules/identity-access-management/models/domain/password-hasher';
-import { DrizzleORMUserRepository } from './modules/identity-access-management/models/repositories/drizzle-user-repository';
+import type { TransactionContext } from './shared/transaction-context';
+import type {
+  AcademicCatalogLessonConsumerFacade,
+} from './test-support/stub-academic-catalog-facade';
+import type {
+  AttendanceTrackingLessonConsumerFacade,
+} from './test-support/stub-attendance-tracking-facade';
+import type {
+  EnrollmentsLessonConsumerFacade,
+} from './test-support/stub-enrollments-facade';
+import type {
+  FileUploadLessonConsumerFacade,
+} from './test-support/stub-file-upload-facade';
+import type {
+  ObjectStorageLessonConsumerFacade,
+} from './test-support/stub-object-storage-facade';
+import type {
+  PeopleManagementTeacherValidationFacade,
+} from './test-support/stub-lessons-people-management-facade';
+import type { LessonsQueryFacade } from './modules/lessons/facades/lessons-query-facade';
+import type { LessonRepository } from './modules/lessons/models/repositories/lesson-repository';
 import {
-  ActivateUserService,
-  AuthenticateUserService,
-  CreateUserService,
-  GetCurrentUserService,
-  InactivateUserService,
-  ListUsersService,
-  UpdateCredentialsService,
-} from './modules/identity-access-management/models/services';
-import type { LessonsTeacherScheduleLookup } from './modules/lessons/facades/teacher-schedule-contract';
-import type { PeopleManagementMemberLookup } from './modules/people-management/facades/member-lookup-contract';
-import type { AppConfig } from './shared/config';
-import type { DrizzleDatabase } from './shared/drizzle-transaction';
+  AttachLessonMaterialService,
+  CancelLessonService,
+  GetLessonDetailsService,
+  ListTaughtLessonsHistoryService,
+  MarkLessonAsTaughtService,
+  RemoveLessonMaterialService,
+  RemoveLessonService,
+  ScheduleLessonService,
+  UpdateLessonService,
+} from './modules/lessons/models/services';
+import { buildApp } from './app';
 
 export interface BootstrapDependencies {
-  config: AppConfig;
-  db: DrizzleDatabase;
-  logger: Logger;
-  /** Facade de People Management (stub tipado até o Step 5 do slice IAM). */
-  peopleManagement: PeopleManagementMemberLookup;
-  /** Facade de Lessons (stub que responde como a real até o BC Lessons existir, ADR-023/ADR-033). */
-  lessons: LessonsTeacherScheduleLookup;
+  lessonRepository: LessonRepository;
+  lessonsQueryFacade: LessonsQueryFacade;
+  academicCatalogFacade: AcademicCatalogLessonConsumerFacade;
+  peopleManagementFacade: PeopleManagementTeacherValidationFacade;
+  fileUploadFacade: FileUploadLessonConsumerFacade;
+  storageFacade: ObjectStorageLessonConsumerFacade;
+  enrollmentsFacade: EnrollmentsLessonConsumerFacade;
+  attendanceTrackingFacade: AttendanceTrackingLessonConsumerFacade;
+  transaction?: TransactionContext;
 }
 
-export interface Application {
-  app: FastifyInstance;
-  /** Facade pública do IAM, a ser injetada no People Management (spec §4.5.15). */
-  iamFacade: IamFacade;
-}
+export function bootstrap(deps: BootstrapDependencies): FastifyInstance {
+  const scheduleLesson = new ScheduleLessonService(
+    deps.lessonRepository,
+    deps.lessonsQueryFacade,
+    deps.academicCatalogFacade,
+    deps.peopleManagementFacade,
+  );
+  const updateLesson = new UpdateLessonService(deps.lessonRepository, deps.lessonsQueryFacade);
+  const attachLessonMaterial = new AttachLessonMaterialService(
+    deps.lessonRepository,
+    deps.fileUploadFacade,
+  );
+  const removeLessonMaterial = new RemoveLessonMaterialService(
+    deps.lessonRepository,
+    deps.fileUploadFacade,
+  );
+  const markLessonAsTaught = new MarkLessonAsTaughtService(
+    deps.lessonRepository,
+    deps.enrollmentsFacade,
+    deps.attendanceTrackingFacade,
+  );
+  const cancelLesson = new CancelLessonService(
+    deps.lessonRepository,
+    deps.attendanceTrackingFacade,
+  );
+  const removeLesson = new RemoveLessonService(deps.lessonRepository);
+  const getLessonDetails = new GetLessonDetailsService(
+    deps.lessonRepository,
+    deps.enrollmentsFacade,
+    deps.fileUploadFacade,
+    deps.storageFacade,
+  );
+  const listTaughtLessonsHistory = new ListTaughtLessonsHistoryService(
+    deps.lessonRepository,
+    deps.enrollmentsFacade,
+    deps.academicCatalogFacade,
+  );
 
-/**
- * Raiz de composição (DI manual, sem container). É o único lugar que conhece as implementações
- * concretas: lê a configuração já validada, instancia repositórios, services, facades e rotas.
- */
-export async function bootstrap(deps: BootstrapDependencies): Promise<Application> {
-  const { config, db } = deps;
-  configurePasswordHasher(config.passwordHasher);
-
-  const tokenConfig = {
-    secret: config.jwt.secret,
-    issuer: config.jwt.issuer,
-    audience: config.jwt.audience,
-    ttlSeconds: config.jwt.expiresInSeconds,
-  };
-  const tokenSigner = new TokenSignerFacade(tokenConfig);
-  const tokenVerifier = new AccessTokenVerifier(tokenConfig);
-
-  const userRepository = new DrizzleORMUserRepository(db);
-  const iamQueryFacade = new IamQueryFacade(userRepository);
-
-  const createUser = new CreateUserService(userRepository, iamQueryFacade);
-  const authenticateUser = new AuthenticateUserService(userRepository, deps.peopleManagement, tokenSigner);
-  const updateCredentials = new UpdateCredentialsService(userRepository, iamQueryFacade);
-  const inactivateUser = new InactivateUserService(userRepository, deps.peopleManagement, deps.lessons);
-  const activateUser = new ActivateUserService(userRepository);
-  const listUsers = new ListUsersService(userRepository);
-  const getCurrentUser = new GetCurrentUserService(userRepository, deps.peopleManagement);
-  const iamFacade = new IamFacade(userRepository, updateCredentials, inactivateUser, activateUser);
-
-  const app = await buildApp({
-    logger: deps.logger,
-    corsOrigins: config.corsOrigins,
-    healthCheck: async () => {
-      await db.execute(sql`select 1`);
-    },
-    iam: {
-      createUser,
-      authenticateUser,
-      updateCredentials,
-      inactivateUser,
-      activateUser,
-      listUsers,
-      getCurrentUser,
-      tokenVerifier,
-      cookie: config.cookie,
+  return buildApp({
+    lessons: {
+      scheduleLesson,
+      updateLesson,
+      attachLessonMaterial,
+      removeLessonMaterial,
+      markLessonAsTaught,
+      cancelLesson,
+      removeLesson,
+      getLessonDetails,
+      listTaughtLessonsHistory,
+      lessonRepository: deps.lessonRepository,
     },
   });
-  return { app, iamFacade };
 }

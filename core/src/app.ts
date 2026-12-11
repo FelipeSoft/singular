@@ -1,54 +1,21 @@
-import cookie from '@fastify/cookie';
-import cors from '@fastify/cors';
-import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
-import type { Logger } from 'pino';
-import { registerIamRoutes, type IamControllerDeps } from './modules/identity-access-management/controllers/iam.controller';
-import { resolveCorrelationId, runWithCorrelationId, CORRELATION_HEADER } from './shared/correlation';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { installProblemHandlers } from './shared/http/error-handler';
+import {
+  registerLessonsRoutes,
+  type LessonsControllerDeps,
+} from './modules/lessons/controllers/lessons.controller';
 
-export interface AppOptions {
-  logger: Logger;
-  iam: IamControllerDeps;
-  corsOrigins?: string[];
-  /** Verifica dependências críticas para `GET /health` (ex.: `SELECT 1`). Rejeita se indisponível. */
-  healthCheck?: () => Promise<void>;
+export interface AppDependencies {
+  lessons: LessonsControllerDeps;
 }
 
-/** Monta a aplicação Fastify (sem `listen`), para uso por `server.ts` e pelos testes HTTP (`app.inject`). */
-export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
+export function buildApp(deps: AppDependencies): FastifyInstance {
   const app = Fastify({
-    loggerInstance: options.logger as FastifyBaseLogger,
-    genReqId: (request) => resolveCorrelationId(request.headers[CORRELATION_HEADER]),
-    bodyLimit: 64 * 1024,
-    ajv: { customOptions: { allErrors: true, removeAdditional: false, coerceTypes: false, useDefaults: false } },
-  });
-
-  app.addHook('onRequest', (request, reply, done) => {
-    reply.header(CORRELATION_HEADER, request.id);
-    runWithCorrelationId(request.id, done);
-  });
-
-  // Log de depuração do que chegou. Só aparece em LOG_LEVEL=debug; a redaction do Pino mascara segredos (LGPD).
-  app.addHook('preHandler', async (request) => {
-    request.log.debug({ incoming: { method: request.method, url: request.url, headers: request.headers }, body: request.body }, 'request received');
-  });
-
-  await app.register(cookie);
-  await app.register(cors, {
-    origin: options.corsOrigins && options.corsOrigins.length > 0 ? options.corsOrigins : false,
-    credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-Idempotency-Key', 'X-Correlation-Id'],
-    exposedHeaders: ['X-Correlation-Id'],
+    logger: false,
   });
 
   installProblemHandlers(app);
+  registerLessonsRoutes(app, deps.lessons);
 
-  app.get('/health', async (_request, reply) => {
-    if (options.healthCheck) await options.healthCheck();
-    return reply.status(200).send({ status: 'ok' });
-  });
-
-  registerIamRoutes(app, options.iam);
   return app;
 }
