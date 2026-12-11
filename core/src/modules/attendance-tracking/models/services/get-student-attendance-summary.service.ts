@@ -1,6 +1,6 @@
 import { HttpProblemError } from '../../../../shared/http/problem.js';
 import { AcademicCatalogContract } from '../../../academic-catalog/facades/academic-catalog-contract.js';
-import { EnrollmentsContract } from '../../../enrollments/facades/enrollments-contract.js';
+import { ActiveStudentEnrollmentContract } from '../../../enrollments/facades/enrollments-contract.js';
 import { LessonsContract } from '../../../lessons/facades/lessons-contract.js';
 import { AttendanceQueryFacade } from '../../facades/attendance-query-facade.js';
 import { AttendanceProps, AttendanceStatus } from '../domain/attendance.js';
@@ -61,7 +61,7 @@ export class GetStudentAttendanceSummaryService {
   private readonly attendanceRepository: AttendanceRepository;
   private readonly attendanceQueryFacade: AttendanceQueryFacade;
   private readonly academicCatalogFacade: AcademicCatalogContract;
-  private readonly enrollmentsFacade: EnrollmentsContract;
+  private readonly enrollmentsFacade: ActiveStudentEnrollmentContract;
   private readonly lessonsFacade: LessonsContract;
   private readonly peopleManagementFacade: PeopleManagementContactsContract;
 
@@ -69,7 +69,7 @@ export class GetStudentAttendanceSummaryService {
     attendanceRepository: AttendanceRepository;
     attendanceQueryFacade: AttendanceQueryFacade;
     academicCatalogFacade: AcademicCatalogContract;
-    enrollmentsFacade: EnrollmentsContract;
+    enrollmentsFacade: ActiveStudentEnrollmentContract;
     lessonsFacade: LessonsContract;
     peopleManagementFacade: PeopleManagementContactsContract;
   }) {
@@ -113,7 +113,7 @@ export class GetStudentAttendanceSummaryService {
           ...(input.subjectId === undefined ? {} : { subjectId: input.subjectId }),
           correlationId: input.correlationId,
         });
-        if (!enrollmentCheck.isActive) {
+        if (!enrollmentCheck.hasActiveEnrollment) {
           throw new HttpProblemError(
             403,
             'FORBIDDEN',

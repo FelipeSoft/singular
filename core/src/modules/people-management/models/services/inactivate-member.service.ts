@@ -1,6 +1,6 @@
 import type { IamMemberContract } from '../../../identity-access-management/facades/iam-contract';
 import type { UserRole } from '../../../identity-access-management/facades/iam-contract';
-import type { LessonsPeopleContract } from '../../../lessons/facades/lessons-contract';
+import type { LessonsTeacherScheduleLookup } from '../../../lessons/facades/teacher-schedule-contract';
 import type { TransactionContext } from '../../../../shared/transaction-context';
 import { PeopleManagementDomainError } from '../domain/member-domain-error';
 import { MemberAuditEventType, type MemberRepository } from '../repositories/member-repository';
@@ -20,7 +20,7 @@ export class InactivateMemberService implements InactivateMemberUseCase {
   constructor(
     private readonly memberRepository: MemberRepository,
     private readonly iamFacade: IamMemberContract,
-    private readonly lessonsFacade: LessonsPeopleContract,
+    private readonly lessonsFacade: LessonsTeacherScheduleLookup,
   ) {}
 
   async execute(input: InactivateMemberInput): Promise<InactivateMemberOutput> {
@@ -38,11 +38,14 @@ export class InactivateMemberService implements InactivateMemberUseCase {
 
     if (member.memberAffiliationType === 'TEACHER') {
       const lessons = await this.lessonsFacade.hasScheduledLessonsForTeacher({
-        teacherId: member.memberId,
+        memberId: member.memberId,
         correlationId: input.correlationId,
       });
-      if (lessons.hasBlockingLessons) {
-        throw PeopleManagementDomainError.blockingFutureLessons(member.memberId, lessons.lessonIds);
+      if (lessons.hasBlockingScheduledLessons) {
+        throw PeopleManagementDomainError.blockingFutureLessons(
+          member.memberId,
+          lessons.scheduledLessonIds,
+        );
       }
     }
 

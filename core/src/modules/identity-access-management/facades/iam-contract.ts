@@ -2,7 +2,7 @@ import type { TransactionContext } from '../../../shared/transaction-context';
 import type { UserRole } from '../models/domain/user-role';
 import type { UserStatus } from '../models/domain/user-status';
 
-export { UserRole } from '../models/domain/user-role';
+export { isUserRole, UserRole } from '../models/domain/user-role';
 
 export interface ValidateUserForMemberLinkInput {
   userId: string;

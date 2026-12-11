@@ -74,7 +74,7 @@ async function main(): Promise<void> {
     db,
     logger,
     peopleManagement: unlinkedMembers,
-    lessons: noScheduledLessons,
+    lessonsPeople: noScheduledLessons,
     enrollmentDependencies,
   });
 

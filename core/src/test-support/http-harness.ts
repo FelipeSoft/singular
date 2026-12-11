@@ -42,6 +42,7 @@ export interface HttpHarness {
   app: FastifyInstance;
   people: StubPeopleManagementFacade;
   lessons: StubLessonsFacade;
+  enrollments: StubEnrollmentsFacade;
   academicCatalog: StubAcademicCatalogFacade;
   attendanceTracking: StubAttendanceTrackingFacade;
   enrollmentServices: Application['enrollmentServices'];
@@ -71,9 +72,16 @@ export async function createHttpHarness(database: TestDatabase, config: AppConfi
   const attendanceTracking = new StubAttendanceTrackingFacade();
   const enrollments = new StubEnrollmentsFacade();
   const { app, enrollmentServices } = await bootstrap({
-    config, db: database.db, logger, peopleManagement: people, lessons,
+    config,
+    db: database.db,
+    logger,
+    peopleManagement: people,
+    peopleManagementTeacherValidation: people,
+    lessons,
     lessonsPeople: lessons,
+    enrollmentsClassroom: enrollments,
     enrollments,
+    academicCatalog,
     enrollmentDependencies: {
       academicCatalog,
       attendanceTracking,
@@ -89,6 +97,7 @@ export async function createHttpHarness(database: TestDatabase, config: AppConfi
     app,
     people,
     lessons,
+    enrollments,
     academicCatalog,
     attendanceTracking,
     enrollmentServices,

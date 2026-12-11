@@ -1,9 +1,3 @@
-<<<<<<< HEAD
-export interface ValidateActiveStudentEnrollmentInput {
-  studentId: string;
-  classroomGroupId: string;
-  subjectId?: string;
-=======
 import type { EnrollmentProps } from '../models/domain/enrollment-props';
 
 export type { EnrollmentProps } from '../models/domain/enrollment-props';
@@ -23,24 +17,18 @@ export interface ValidateActiveStudentEnrollmentInput {
   studentId: string;
   classroomGroupId: string;
   subjectId?: string | null;
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784
   correlationId: string;
 }
 
 export interface ValidateActiveStudentEnrollmentOutput {
-<<<<<<< HEAD
-  isActive: boolean;
+  hasActiveEnrollment: boolean;
   enrollmentId: string | null;
 }
 
-export interface EnrollmentsContract {
+export interface ActiveStudentEnrollmentContract {
   validateActiveStudentEnrollment(
     input: ValidateActiveStudentEnrollmentInput,
   ): Promise<ValidateActiveStudentEnrollmentOutput>;
-}
-=======
-  hasActiveEnrollment: boolean;
-  enrollmentId: string | null;
 }
 
 export interface HasActiveEnrollmentsForClassroomInput {
@@ -60,7 +48,8 @@ export interface HasActiveEnrollmentsForSubjectInput {
   correlationId: string;
 }
 
-export type HasActiveEnrollmentsForSubjectOutput = HasActiveEnrollmentsForClassroomOutput;
+export type HasActiveEnrollmentsForSubjectOutput =
+  HasActiveEnrollmentsForClassroomOutput;
 
 export interface GetEnrollmentSnapshotsForReportInput {
   courseId?: string | null;
@@ -78,11 +67,17 @@ export interface GetEnrollmentSnapshotsForReportOutput {
   totalCount: number;
 }
 
-export interface EnrollmentsContract {
-  listActiveStudentsForClassroomSubject(input: ListActiveStudentsForClassroomSubjectInput): Promise<ListActiveStudentsForClassroomSubjectOutput>;
-  validateActiveStudentEnrollment(input: ValidateActiveStudentEnrollmentInput): Promise<ValidateActiveStudentEnrollmentOutput>;
-  hasActiveEnrollmentsForClassroom(input: HasActiveEnrollmentsForClassroomInput): Promise<HasActiveEnrollmentsForClassroomOutput>;
-  hasActiveEnrollmentsForSubject(input: HasActiveEnrollmentsForSubjectInput): Promise<HasActiveEnrollmentsForSubjectOutput>;
-  getEnrollmentSnapshotsForReport(input: GetEnrollmentSnapshotsForReportInput): Promise<GetEnrollmentSnapshotsForReportOutput>;
+export interface EnrollmentsContract extends ActiveStudentEnrollmentContract {
+  listActiveStudentsForClassroomSubject(
+    input: ListActiveStudentsForClassroomSubjectInput,
+  ): Promise<ListActiveStudentsForClassroomSubjectOutput>;
+  hasActiveEnrollmentsForClassroom(
+    input: HasActiveEnrollmentsForClassroomInput,
+  ): Promise<HasActiveEnrollmentsForClassroomOutput>;
+  hasActiveEnrollmentsForSubject(
+    input: HasActiveEnrollmentsForSubjectInput,
+  ): Promise<HasActiveEnrollmentsForSubjectOutput>;
+  getEnrollmentSnapshotsForReport(
+    input: GetEnrollmentSnapshotsForReportInput,
+  ): Promise<GetEnrollmentSnapshotsForReportOutput>;
 }
->>>>>>> 6209c5ea817e9173429e5289248717233c88e784

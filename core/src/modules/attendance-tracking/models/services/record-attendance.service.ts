@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { HttpProblemError } from '../../../../shared/http/problem.js';
 import { TransactionContext } from '../../../../shared/transaction-context.js';
-import { EnrollmentsContract } from '../../../enrollments/facades/enrollments-contract.js';
+import { ActiveStudentEnrollmentContract } from '../../../enrollments/facades/enrollments-contract.js';
 import { LessonsContract } from '../../../lessons/facades/lessons-contract.js';
 import { AttendanceStatus } from '../domain/attendance.js';
 import { AttendancePolicy } from '../domain/attendance-policy.js';
@@ -55,12 +55,12 @@ function deriveBatchEventIdempotencyKey(baseIdempotencyKey: string, index: numbe
 export class RecordAttendanceService {
   private readonly attendanceRepository: AttendanceRepository;
   private readonly lessonsFacade: LessonsContract;
-  private readonly enrollmentsFacade: EnrollmentsContract;
+  private readonly enrollmentsFacade: ActiveStudentEnrollmentContract;
 
   public constructor(params: {
     attendanceRepository: AttendanceRepository;
     lessonsFacade: LessonsContract;
-    enrollmentsFacade: EnrollmentsContract;
+    enrollmentsFacade: ActiveStudentEnrollmentContract;
   }) {
     this.attendanceRepository = params.attendanceRepository;
     this.lessonsFacade = params.lessonsFacade;
@@ -178,7 +178,7 @@ export class RecordAttendanceService {
         correlationId: input.correlationId,
       });
 
-      if (!enrollmentCheck.isActive) {
+      if (!enrollmentCheck.hasActiveEnrollment) {
         throw AttendanceTrackingDomainError.ineligibleStudentEnrollment(
           record.memberId,
           input.lessonId,

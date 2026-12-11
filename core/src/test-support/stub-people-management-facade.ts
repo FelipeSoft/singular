@@ -11,6 +11,11 @@ import type {
   MemberSummary,
   PeopleManagementMemberLookup,
 } from '../modules/people-management/facades/member-lookup-contract';
+import type {
+  PeopleManagementTeacherValidation,
+  ValidateTeacherForAssignmentInput,
+  ValidateTeacherForAssignmentOutput,
+} from '../modules/people-management/facades/teacher-validation-contract';
 
 export interface MemberContact {
   memberId: string;
@@ -103,12 +108,16 @@ function formatMemberPhone(
 }
 
 export class StubPeopleManagementFacade
-  implements PeopleManagementMemberLookup, PeopleManagementEnrollmentContract
+  implements
+    PeopleManagementMemberLookup,
+    PeopleManagementEnrollmentContract,
+    PeopleManagementTeacherValidation
 {
   readonly calls: Array<{ userId: string; correlationId: string }> = [];
   readonly eligibilityCalls: ValidateMemberForEnrollmentInput[] = [];
   readonly membershipCalls: ValidateStudentMembershipInput[] = [];
   readonly contactCalls: GetMemberContactsInput[] = [];
+  readonly teacherValidationCalls: ValidateTeacherForAssignmentInput[] = [];
 
   private readonly membersByUserId = new Map<string, StoredMemberRecord>();
   private readonly membersByMemberId = new Map<string, StoredMemberRecord>();
@@ -289,6 +298,32 @@ export class StubPeopleManagementFacade
         : [];
     });
     return { contacts };
+  }
+
+  async validateTeacherForAssignment(
+    input: ValidateTeacherForAssignmentInput,
+  ): Promise<ValidateTeacherForAssignmentOutput> {
+    if (!isUuid(input.teacherId) || !isUuid(input.correlationId)) {
+      throw new Error('Invalid teacher validation input');
+    }
+    this.teacherValidationCalls.push({ ...input });
+    this.failIfRequested();
+
+    const member = this.membersByMemberId.get(input.teacherId.toLowerCase());
+    return {
+      exists: Boolean(member),
+      isActive: member?.status === 'ACTIVE',
+      isTeacher: member?.role === 'TEACHER',
+      member: member
+        ? {
+            memberId: member.memberId,
+            userId: member.userId,
+            fullName: member.fullName,
+            status: member.status,
+            role: member.role,
+          }
+        : null,
+    };
   }
 
   failNextCallWith(error: Error): this {

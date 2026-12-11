@@ -17,7 +17,7 @@ export class EnrollmentsFacade implements EnrollmentsContract {
   }
 
   async validateActiveStudentEnrollment(input: ValidateActiveStudentEnrollmentInput): Promise<ValidateActiveStudentEnrollmentOutput> {
-    const enrollment = await this.repository.findActiveEnrollment(input.studentId, input.classroomGroupId, input.subjectId);
+    const enrollment = await this.repository.findActiveEnrollment(input.studentId, input.classroomGroupId, input.subjectId ?? undefined);
     return { hasActiveEnrollment: enrollment !== null, enrollmentId: enrollment?.enrollmentId ?? null };
   }
 
