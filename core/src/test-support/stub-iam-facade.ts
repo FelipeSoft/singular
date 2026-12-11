@@ -1,5 +1,7 @@
 import type {
   IamMemberContract,
+  ListAvailableUsersForMemberLinkInput,
+  ListAvailableUsersForMemberLinkOutput,
   ValidateUserForMemberLinkInput,
   ValidateUserForMemberLinkOutput,
   RevokeUserAccessForMemberInput,
@@ -19,6 +21,14 @@ export class StubIamFacade implements IamMemberContract {
     if (!UUID.test(input.userId) || !UUID.test(input.correlationId)) throw new Error('Invalid IamFacade input');
     this.calls.push('validateUserForMemberLink');
     return { exists: true, isActive: true, hasCompatibleRole: true, userId: input.userId, role: input.expectedRole };
+  }
+
+  async listAvailableUsersForMemberLink(
+    input: ListAvailableUsersForMemberLinkInput,
+  ): Promise<ListAvailableUsersForMemberLinkOutput> {
+    if (!input.search.trim() || !UUID.test(input.correlationId)) throw new Error('Invalid IamFacade input');
+    this.calls.push('listAvailableUsersForMemberLink');
+    return { items: [], page: input.page, limit: input.limit, total: 0 };
   }
 
   async syncMemberEmail(input: SyncMemberEmailInput): Promise<{ userId: string; email: string; updatedAt: Date }> {

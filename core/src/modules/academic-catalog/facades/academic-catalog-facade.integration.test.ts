@@ -143,6 +143,24 @@ describeDb('AcademicCatalogFacade real enrollment seams', () => {
     expect(await facade.getClassroomSeatState({ classroomGroupId: groupId, correlationId }))
       .toMatchObject({ classroomStatus: 'OPEN', classroomVersion: 3, availableSeats: 2 });
 
+    const labels = await facade.getLessonDisplayLabels({
+      selections: [
+        { classroomGroupId: groupId, subjectId: subjectWithCredits.subjectId },
+        { classroomGroupId: groupId, subjectId: subjectWithCredits.subjectId },
+      ],
+      correlationId,
+    });
+    expect(labels.labels).toEqual([
+      {
+        classroomGroupId: groupId,
+        subjectId: subjectWithCredits.subjectId,
+        courseName: course.name,
+        subjectName: 'Subject with credits',
+        academicTerm: '2099.1',
+        sortKey: 1,
+      },
+    ]);
+
     expect(subjectWithoutCredits.credits).toBeNull();
   });
 });

@@ -114,6 +114,7 @@ export class StubPeopleManagementFacade
     PeopleManagementTeacherValidation
 {
   readonly calls: Array<{ userId: string; correlationId: string }> = [];
+  readonly linkedUserIdsCalls: Array<{ userIds: string[]; correlationId: string }> = [];
   readonly eligibilityCalls: ValidateMemberForEnrollmentInput[] = [];
   readonly membershipCalls: ValidateStudentMembershipInput[] = [];
   readonly contactCalls: GetMemberContactsInput[] = [];
@@ -210,6 +211,18 @@ export class StubPeopleManagementFacade
           role: found.role,
         }
       : null;
+  }
+
+  async findLinkedUserIds(
+    userIds: string[],
+    correlationId: string,
+  ): Promise<string[]> {
+    if (!userIds.every(isUuid) || !isUuid(correlationId)) {
+      throw new Error('Invalid linked user lookup input');
+    }
+    this.linkedUserIdsCalls.push({ userIds: [...userIds], correlationId });
+    this.failIfRequested();
+    return [...new Set(userIds.filter((userId) => this.membersByUserId.has(userId.toLowerCase())))];
   }
 
   async validateMemberForEnrollment(

@@ -61,6 +61,7 @@ export interface MemberRepository {
   findByCpf(cpf: string): Promise<Member | null>;
   findByEmail(email: string): Promise<Member | null>;
   findByUserId(userId: string): Promise<Member | null>;
+  findLinkedUserIds(userIds: string[]): Promise<string[]>;
   findManyByIds(memberIds: string[]): Promise<Member[]>;
   findPage(criteria: MemberPageCriteria): Promise<MemberPage>;
   create(member: Member, idempotencyKey: string, auditMetadata: MemberAuditMetadata): Promise<Member>;

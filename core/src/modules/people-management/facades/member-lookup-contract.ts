@@ -21,4 +21,5 @@ export interface MemberSummary {
 export interface PeopleManagementMemberLookup {
   /** Posicional, como na spec (as demais Facades usam DTO de entrada). */
   findMemberByUserId(userId: string, correlationId: string): Promise<MemberSummary | null>;
+  findLinkedUserIds(userIds: string[], correlationId: string): Promise<string[]>;
 }

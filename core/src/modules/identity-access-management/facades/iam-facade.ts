@@ -4,7 +4,12 @@ import { IamDomainError } from '../models/domain/iam-domain-error';
 import { isUserRole, type UserRole } from '../models/domain/user-role';
 import { UserStatus } from '../models/domain/user-status';
 import type { UserRepository } from '../models/repositories/user-repository';
-import type { IamMemberContract } from './iam-contract';
+import type { PeopleManagementMemberLookup } from '../../people-management/facades/member-lookup-contract';
+import type {
+  IamMemberContract,
+  ListAvailableUsersForMemberLinkInput,
+  ListAvailableUsersForMemberLinkOutput,
+} from './iam-contract';
 
 /**
  * DTOs da spec §4.5.15, com as adições aprovadas: `idempotencyKey` (A3, repassada pelo chamador a partir
@@ -77,6 +82,7 @@ export class IamFacade implements IamMemberContract {
     private readonly updateCredentialsService: UpdateCredentialsUseCase,
     private readonly inactivateUserService: InactivateUserUseCase,
     private readonly activateUserService: ActivateUserUseCase,
+    private readonly linkedUserIdsLookup: Pick<PeopleManagementMemberLookup, 'findLinkedUserIds'>,
   ) {}
 
   /** Somente leitura. `hasCompatibleRole` = igualdade entre `User.role` e o perfil esperado (os enums são 1:1). */
@@ -93,6 +99,65 @@ export class IamFacade implements IamMemberContract {
       userId: user.userId,
       role: user.role,
     };
+  }
+
+  async listAvailableUsersForMemberLink(
+    input: ListAvailableUsersForMemberLinkInput,
+  ): Promise<ListAvailableUsersForMemberLinkOutput> {
+    if (!isUserRole(input.expectedRole)) {
+      throw IamDomainError.validation([{ field: 'expectedRole', message: 'Invalid role' }]);
+    }
+    const search = input.search.trim().toLowerCase();
+    if (search.length < 2) {
+      throw IamDomainError.validation([{ field: 'search', message: 'Search must contain at least 2 characters' }]);
+    }
+    if (!Number.isInteger(input.page) || input.page < 1) {
+      throw IamDomainError.validation([{ field: 'page', message: 'Page must be an integer greater than or equal to 1' }]);
+    }
+    if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 100) {
+      throw IamDomainError.validation([{ field: 'limit', message: 'Limit must be an integer between 1 and 100' }]);
+    }
+
+    const offset = (input.page - 1) * input.limit;
+    const items: ListAvailableUsersForMemberLinkOutput['items'] = [];
+    let total = 0;
+    let sourcePage = 1;
+    let sourceTotal = 0;
+    const sourceLimit = 100;
+
+    do {
+      const users = await this.userRepository.findPage({
+        page: sourcePage,
+        limit: sourceLimit,
+        role: input.expectedRole,
+        status: UserStatus.ACTIVE,
+        search,
+      });
+      sourceTotal = users.total;
+      if (users.items.length === 0) break;
+
+      const linkedUserIds = new Set(
+        await this.linkedUserIdsLookup.findLinkedUserIds(
+          users.items.map((user) => user.userId),
+          input.correlationId,
+        ),
+      );
+      for (const user of users.items) {
+        if (linkedUserIds.has(user.userId)) continue;
+        if (total >= offset && items.length < input.limit) {
+          items.push({
+            userId: user.userId,
+            email: user.email,
+            role: user.role,
+            status: user.status,
+          });
+        }
+        total += 1;
+      }
+      sourcePage += 1;
+    } while ((sourcePage - 1) * sourceLimit < sourceTotal);
+
+    return { items, page: input.page, limit: input.limit, total };
   }
 
   async syncMemberEmail(input: SyncMemberEmailInput): Promise<SyncMemberEmailOutput> {

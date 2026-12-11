@@ -44,7 +44,7 @@ import {
   AttachLessonMaterialService,
   CancelLessonService,
   GetLessonDetailsService,
-  ListTaughtLessonsHistoryService,
+  ListLessonsService,
   MarkLessonAsTaughtService,
   RemoveLessonMaterialService,
   RemoveLessonService,
@@ -104,8 +104,26 @@ class HarnessLessonRepository implements LessonRepository {
     return { items: [], totalItems: 0, totalWorkloadMinutes: 0 };
   }
 
-  async findPage(_filter: LessonListFilter): Promise<{ items: Lesson[]; total: number }> {
-    return { items: [], total: 0 };
+  async findPage(filter: LessonListFilter): Promise<{ items: Lesson[]; total: number }> {
+    const items = [...this.items.values()]
+      .filter((item) =>
+        (!filter.classroomGroupId || item.classroomGroupId === filter.classroomGroupId) &&
+        (!filter.subjectId || item.subjectId === filter.subjectId) &&
+        (!filter.memberId || item.memberId === filter.memberId) &&
+        (!filter.status || item.status === filter.status) &&
+        (!filter.startDate || item.scheduledFor >= filter.startDate) &&
+        (!filter.endDate || item.scheduledFor <= filter.endDate),
+      )
+      .sort((a, b) =>
+        a.scheduledFor.localeCompare(b.scheduledFor) ||
+        a.startTime.localeCompare(b.startTime) ||
+        a.lessonId.localeCompare(b.lessonId),
+      );
+    const offset = (filter.page - 1) * filter.limit;
+    return {
+      items: items.slice(offset, offset + filter.limit).map((snapshot) => Lesson.with(snapshot)),
+      total: items.length,
+    };
   }
 
   async findForReport(
@@ -249,7 +267,7 @@ export async function createHttpTestHarness(): Promise<HttpTestHarness> {
     fileUploadFacade,
     storageFacade,
   );
-  const listTaughtLessonsHistory = new ListTaughtLessonsHistoryService(
+  const listLessons = new ListLessonsService(
     lessonRepository,
     enrollmentsFacade,
     academicCatalogFacade,
@@ -258,6 +276,12 @@ export async function createHttpTestHarness(): Promise<HttpTestHarness> {
   const app = await buildApp({
     testActorHeaders: true,
     lessons: {
+      tokenVerifier: {
+        async verify() {
+          throw new Error('HTTP harness uses test actor headers');
+        },
+      },
+      cookieName: 'test-session',
       scheduleLesson,
       updateLesson,
       attachLessonMaterial,
@@ -266,7 +290,7 @@ export async function createHttpTestHarness(): Promise<HttpTestHarness> {
       cancelLesson,
       removeLesson,
       getLessonDetails,
-      listTaughtLessonsHistory,
+      listLessons,
       lessonsQueryFacade,
     },
   });

@@ -141,6 +141,27 @@ export interface GetClassroomOccupancyForReportOutput {
   totalCount: number;
 }
 
+export interface LessonDisplayLabelInput {
+  classroomGroupId: string;
+  subjectId: string;
+}
+
+export interface GetLessonDisplayLabelsInput {
+  selections: LessonDisplayLabelInput[];
+  correlationId: string;
+}
+
+export interface LessonDisplayLabel extends LessonDisplayLabelInput {
+  courseName: string | null;
+  subjectName: string | null;
+  academicTerm: string | null;
+  sortKey: number | null;
+}
+
+export interface GetLessonDisplayLabelsOutput {
+  labels: LessonDisplayLabel[];
+}
+
 export interface AcademicCatalogContract {
   validateEnrollmentSelection(
     input: ValidateEnrollmentSelectionInput,
@@ -161,4 +182,7 @@ export interface AcademicCatalogContract {
   getClassroomOccupancyForReport(
     input: GetClassroomOccupancyForReportInput,
   ): Promise<GetClassroomOccupancyForReportOutput>;
+  getLessonDisplayLabels(
+    input: GetLessonDisplayLabelsInput,
+  ): Promise<GetLessonDisplayLabelsOutput>;
 }

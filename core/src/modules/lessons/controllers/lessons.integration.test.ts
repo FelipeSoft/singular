@@ -10,6 +10,7 @@ const CLASSROOM_GROUP_ID = '77777777-7777-4777-8777-777777777777';
 const SUBJECT_ID = '88888888-8888-4888-8888-888888888888';
 const FILE_1 = '99999999-9999-4999-8999-999999999991';
 const FILE_2 = '99999999-9999-4999-8999-999999999992';
+const LESSONS_PATH = '/api/v1/lessons';
 
 describe('Lessons HTTP integration (IT-LES-01 & flows)', () => {
   let harness: HttpTestHarness;
@@ -68,7 +69,7 @@ describe('Lessons HTTP integration (IT-LES-01 & flows)', () => {
     // 61 characters -> 400 VALIDATION_ERROR
     const tooLongRoomRes = await harness.app.inject({
       method: 'POST',
-      url: '/lessons',
+      url: LESSONS_PATH,
       headers: harness.buildHeaders({
         userId: ACTOR_USER_ID,
         role: 'TEACHER',
@@ -93,7 +94,7 @@ describe('Lessons HTTP integration (IT-LES-01 & flows)', () => {
     const room60 = 'B'.repeat(60);
     const createRes = await harness.app.inject({
       method: 'POST',
-      url: '/lessons',
+      url: LESSONS_PATH,
       headers: harness.buildHeaders({
         userId: ACTOR_USER_ID,
         role: 'TEACHER',
@@ -120,7 +121,7 @@ describe('Lessons HTTP integration (IT-LES-01 & flows)', () => {
     // Attach two materials in order FILE_1 then FILE_2
     await harness.app.inject({
       method: 'POST',
-      url: `/lessons/${lessonId}/materials`,
+      url: `${LESSONS_PATH}/${lessonId}/materials`,
       headers: harness.buildHeaders({
         userId: ACTOR_USER_ID,
         role: 'TEACHER',
@@ -131,7 +132,7 @@ describe('Lessons HTTP integration (IT-LES-01 & flows)', () => {
     });
     await harness.app.inject({
       method: 'POST',
-      url: `/lessons/${lessonId}/materials`,
+      url: `${LESSONS_PATH}/${lessonId}/materials`,
       headers: harness.buildHeaders({
         userId: ACTOR_USER_ID,
         role: 'TEACHER',
@@ -144,7 +145,7 @@ describe('Lessons HTTP integration (IT-LES-01 & flows)', () => {
     // Enrolled student sees materials in exact attachment order
     const studentDetailsRes = await harness.app.inject({
       method: 'GET',
-      url: `/lessons/${lessonId}`,
+      url: `${LESSONS_PATH}/${lessonId}`,
       headers: harness.buildHeaders({
         role: 'STUDENT',
         memberId: STUDENT_ID,
@@ -163,7 +164,7 @@ describe('Lessons HTTP integration (IT-LES-01 & flows)', () => {
     // Unenrolled student and other teacher are forbidden (403)
     const unenrolledRes = await harness.app.inject({
       method: 'GET',
-      url: `/lessons/${lessonId}`,
+      url: `${LESSONS_PATH}/${lessonId}`,
       headers: harness.buildHeaders({
         role: 'STUDENT',
         memberId: UNENROLLED_STUDENT_ID,
@@ -173,7 +174,7 @@ describe('Lessons HTTP integration (IT-LES-01 & flows)', () => {
 
     const otherTeacherRes = await harness.app.inject({
       method: 'GET',
-      url: `/lessons/${lessonId}`,
+      url: `${LESSONS_PATH}/${lessonId}`,
       headers: harness.buildHeaders({
         role: 'TEACHER',
         memberId: OTHER_TEACHER_ID,
@@ -184,7 +185,7 @@ describe('Lessons HTTP integration (IT-LES-01 & flows)', () => {
     // Clear room with null on SCHEDULED lesson
     const clearRoomRes = await harness.app.inject({
       method: 'PATCH',
-      url: `/lessons/${lessonId}`,
+      url: `${LESSONS_PATH}/${lessonId}`,
       headers: harness.buildHeaders({
         userId: ACTOR_USER_ID,
         role: 'TEACHER',
@@ -199,12 +200,111 @@ describe('Lessons HTTP integration (IT-LES-01 & flows)', () => {
     // Non-existent lesson returns 404
     const missingRes = await harness.app.inject({
       method: 'GET',
-      url: '/lessons/00000000-0000-4000-8000-000000000000',
+      url: `${LESSONS_PATH}/00000000-0000-4000-8000-000000000000`,
       headers: harness.buildHeaders({
         role: 'COORDINATOR',
         memberId: null,
       }),
     });
     expect(missingRes.statusCode).toBe(404);
+  });
+
+  it('IT-LES-02: lists lesson statuses with academic labels and scope checks', async () => {
+    const unauthenticated = await harness.app.inject({ method: 'GET', url: LESSONS_PATH });
+    expect(unauthenticated.statusCode).toBe(401);
+
+    harness.deps.academicCatalogFacade.seedLessonDisplayLabel({
+      classroomGroupId: CLASSROOM_GROUP_ID,
+      subjectId: SUBJECT_ID,
+      courseName: 'Engenharia',
+      subjectName: 'Algoritmos',
+      academicTerm: '2026.1',
+      sortKey: 1,
+    });
+
+    const createRes = await harness.app.inject({
+      method: 'POST',
+      url: LESSONS_PATH,
+      headers: harness.buildHeaders({
+        userId: ACTOR_USER_ID,
+        role: 'TEACHER',
+        memberId: TEACHER_ID,
+        idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaa106',
+      }),
+      payload: {
+        classroomGroupId: CLASSROOM_GROUP_ID,
+        subjectId: SUBJECT_ID,
+        memberId: TEACHER_ID,
+        content: 'Estruturas de repetição',
+        scheduledFor: '2020-05-05',
+        startTime: '08:00',
+        endTime: '09:40',
+        lessonDurationMinutes: 100,
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const lessonId = createRes.json().lessonId as string;
+
+    const scheduledRes = await harness.app.inject({
+      method: 'GET',
+      url: `${LESSONS_PATH}?status=SCHEDULED&page=1&limit=10`,
+      headers: harness.buildHeaders({ role: 'TEACHER', memberId: TEACHER_ID }),
+    });
+    expect(scheduledRes.statusCode).toBe(200);
+    expect(scheduledRes.json().data).toEqual([
+      expect.objectContaining({
+        lessonId,
+        status: 'SCHEDULED',
+        courseName: 'Engenharia',
+        subjectName: 'Algoritmos',
+        academicTerm: '2026.1',
+        sortKey: 1,
+      }),
+    ]);
+
+    const otherTeacherRes = await harness.app.inject({
+      method: 'GET',
+      url: `${LESSONS_PATH}?memberId=${OTHER_TEACHER_ID}`,
+      headers: harness.buildHeaders({ role: 'TEACHER', memberId: TEACHER_ID }),
+    });
+    expect(otherTeacherRes.statusCode).toBe(403);
+
+    const studentRes = await harness.app.inject({
+      method: 'GET',
+      url: `${LESSONS_PATH}?classroomGroupId=${CLASSROOM_GROUP_ID}&subjectId=${SUBJECT_ID}`,
+      headers: harness.buildHeaders({ role: 'STUDENT', memberId: STUDENT_ID }),
+    });
+    expect(studentRes.statusCode).toBe(200);
+    expect(studentRes.json().data[0].lessonId).toBe(lessonId);
+
+    const unenrolledStudentRes = await harness.app.inject({
+      method: 'GET',
+      url: `${LESSONS_PATH}?classroomGroupId=${CLASSROOM_GROUP_ID}&subjectId=${SUBJECT_ID}`,
+      headers: harness.buildHeaders({ role: 'STUDENT', memberId: UNENROLLED_STUDENT_ID }),
+    });
+    expect(unenrolledStudentRes.statusCode).toBe(403);
+
+    const taughtRes = await harness.app.inject({
+      method: 'POST',
+      url: `${LESSONS_PATH}/${lessonId}/teach`,
+      headers: harness.buildHeaders({
+        userId: ACTOR_USER_ID,
+        role: 'TEACHER',
+        memberId: TEACHER_ID,
+        idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaa107',
+      }),
+      payload: { content: 'Estruturas de repetição ministradas' },
+    });
+    expect(taughtRes.statusCode).toBe(200);
+
+    const taughtListRes = await harness.app.inject({
+      method: 'GET',
+      url: `${LESSONS_PATH}?status=TAUGHT`,
+      headers: harness.buildHeaders({ role: 'TEACHER', memberId: TEACHER_ID }),
+    });
+    expect(taughtListRes.statusCode).toBe(200);
+    expect(taughtListRes.json().data).toEqual([
+      expect.objectContaining({ lessonId, status: 'TAUGHT' }),
+    ]);
   });
 });

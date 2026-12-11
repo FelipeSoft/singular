@@ -8,6 +8,7 @@ import type {
   GetMemberUseCase,
   InactivateMemberUseCase,
   LinkUserToMemberUseCase,
+  ListLinkableUsersUseCase,
   ListMembersUseCase,
   ReactivateMemberUseCase,
   RegisterMemberUseCase,
@@ -19,6 +20,7 @@ import {
   createMemberSchema,
   getMemberSchema,
   linkUserSchema,
+  listLinkableUsersSchema,
   listMembersSchema,
   updateMemberSchema,
 } from './people-management-schemas';
@@ -26,6 +28,7 @@ import {
 export interface PeopleManagementControllerDeps {
   registerMember: RegisterMemberUseCase;
   linkUserToMember: LinkUserToMemberUseCase;
+  listLinkableUsers: ListLinkableUsersUseCase;
   updateMemberDetails: UpdateMemberDetailsUseCase;
   inactivateMember: InactivateMemberUseCase;
   reactivateMember: ReactivateMemberUseCase;
@@ -129,14 +132,42 @@ export function registerPeopleManagementRoutes(app: FastifyInstance, deps: Peopl
     async (request, reply) => {
       const { memberId } = request.params as { memberId: string };
       const body = request.body as { userId: string };
+      const currentActor = actor(request);
       await deps.linkUserToMember.execute({
         idempotencyKey: idempotencyKeyOf(request),
         memberId: memberId.toLowerCase(),
         userId: body.userId.toLowerCase(),
-        actorUserId: actor(request).actorUserId,
+        actorUserId: currentActor.actorUserId,
+        actorRole: currentActor.actorRole as 'STUDENT' | 'TEACHER' | 'COORDINATOR' | 'ADMINISTRATIVE_STAFF',
         correlationId: request.id,
       });
       return reply.status(204).send();
+    },
+  );
+
+  app.get(
+    '/api/v1/members/:memberId/linkable-users',
+    {
+      schema: listLinkableUsersSchema,
+      onRequest: [authenticate, requireRoles(MANAGERS, 'You do not have permission to view linkable user accounts.')],
+    },
+    async (request, reply) => {
+      const { memberId } = request.params as { memberId: string };
+      const query = request.query as { page?: string; limit?: string; search: string };
+      const { page, limit } = parsePagination(query);
+      const currentActor = actor(request);
+      const result = await deps.listLinkableUsers.execute({
+        memberId: memberId.toLowerCase(),
+        search: query.search,
+        page,
+        limit,
+        actorRole: currentActor.actorRole as 'STUDENT' | 'TEACHER' | 'COORDINATOR' | 'ADMINISTRATIVE_STAFF',
+        correlationId: request.id,
+      });
+      return reply.status(200).send({
+        data: result.items,
+        meta: { page: result.page, limit: result.limit, total: result.total },
+      });
     },
   );
 

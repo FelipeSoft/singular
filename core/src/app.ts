@@ -124,7 +124,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   if (options.attendanceTracking) {
     await app.register(createAttendanceTrackingController(options.attendanceTracking));
   }
-  if (options.lessons) registerLessonsRoutes(app, options.lessons);
+  if (options.lessons) {
+    const lessonsDeps = options.lessons;
+    await app.register(async (lessonsApp) => {
+      registerLessonsRoutes(lessonsApp, lessonsDeps);
+    }, { prefix: '/api/v1' });
+  }
   if (options.academicCatalog) {
     registerAcademicCatalogRoutes(app, options.academicCatalog);
   }

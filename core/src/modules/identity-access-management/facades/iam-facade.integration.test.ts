@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDatabase, type TestDatabase } from '../../../test-support/test-database';
 import type { TransactionContext } from '../../../shared/transaction-context';
+import type { PeopleManagementMemberLookup } from '../../people-management/facades/member-lookup-contract';
 import type {
   ActivateUserInput, ActivateUserOutput, ActivateUserUseCase,
   InactivateUserInput, InactivateUserOutput, InactivateUserUseCase,
@@ -44,7 +45,11 @@ async function persist(email: string, role: UserRole, status: UserStatus = UserS
 }
 
 /** Fakes tipados dos use cases (os reais chegam no Step 4). */
-function makeFakes() {
+function makeFakes(
+  linkedUserIdsLookup: Pick<PeopleManagementMemberLookup, 'findLinkedUserIds'> = {
+    findLinkedUserIds: async () => [],
+  },
+) {
   const updateCredentials = { execute: vi.fn<(i: UpdateCredentialsInput) => Promise<UpdateCredentialsOutput>>() };
   const inactivate = { execute: vi.fn<(i: InactivateUserInput) => Promise<InactivateUserOutput>>() };
   const activate = { execute: vi.fn<(i: ActivateUserInput) => Promise<ActivateUserOutput>>() };
@@ -53,6 +58,7 @@ function makeFakes() {
     updateCredentials satisfies UpdateCredentialsUseCase,
     inactivate satisfies InactivateUserUseCase,
     activate satisfies ActivateUserUseCase,
+    linkedUserIdsLookup,
   );
   return { facade, updateCredentials, inactivate, activate };
 }
@@ -110,6 +116,41 @@ describe('IT-FAC-17 — IamFacade.validateUserForMemberLink', () => {
     expect(fakes.updateCredentials.execute).not.toHaveBeenCalled();
     expect(fakes.inactivate.execute).not.toHaveBeenCalled();
     expect(fakes.activate.execute).not.toHaveBeenCalled();
+  });
+});
+
+describe('IamFacade.listAvailableUsersForMemberLink', () => {
+  it('filtra perfil, status e vínculos antes de paginar; não expõe o membro vinculado', async () => {
+    const availableA = await persist('candidate-a@sanquim.edu.br', UserRole.TEACHER);
+    const availableB = await persist('candidate-b@sanquim.edu.br', UserRole.TEACHER);
+    const linked = await persist('candidate-linked@sanquim.edu.br', UserRole.TEACHER);
+    await persist('candidate-inactive@sanquim.edu.br', UserRole.TEACHER, UserStatus.INACTIVE);
+    await persist('candidate-student@sanquim.edu.br', UserRole.STUDENT);
+    const { facade } = makeFakes({
+      findLinkedUserIds: async (userIds) => userIds.filter((userId) => userId === linked.userId),
+    });
+
+    const first = await facade.listAvailableUsersForMemberLink({
+      expectedRole: UserRole.TEACHER,
+      search: 'candidate',
+      page: 1,
+      limit: 1,
+      correlationId,
+    });
+    const second = await facade.listAvailableUsersForMemberLink({
+      expectedRole: UserRole.TEACHER,
+      search: 'candidate',
+      page: 2,
+      limit: 1,
+      correlationId,
+    });
+
+    expect(first.total).toBe(2);
+    expect(second.total).toBe(2);
+    expect(new Set([...first.items, ...second.items].map((item) => item.userId))).toEqual(
+      new Set([availableA.userId, availableB.userId]),
+    );
+    expect(first.items[0]).not.toHaveProperty('memberId');
   });
 });
 

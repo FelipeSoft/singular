@@ -2,12 +2,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { getRequestContext } from '../../../shared/http/request-context';
 import { parsePagination } from '../../../shared/http/pagination';
 import { HttpProblemError } from '../../../shared/http/problem';
+import { createAuthenticator, type AccessTokenVerification } from '../../../shared/http/auth';
 import type { LessonsQueryFacade } from '../facades/lessons-query-facade';
 import type {
   AttachLessonMaterialUseCase,
   CancelLessonUseCase,
   GetLessonDetailsUseCase,
-  ListTaughtLessonsHistoryUseCase,
+  ListLessonsUseCase,
   MarkLessonAsTaughtUseCase,
   RemoveLessonMaterialUseCase,
   RemoveLessonUseCase,
@@ -33,6 +34,8 @@ import {
 } from './lessons-schemas';
 
 export interface LessonsControllerDeps {
+  tokenVerifier: AccessTokenVerification;
+  cookieName: string;
   scheduleLesson: ScheduleLessonUseCase;
   updateLesson: UpdateLessonUseCase;
   attachLessonMaterial: AttachLessonMaterialUseCase;
@@ -41,7 +44,7 @@ export interface LessonsControllerDeps {
   cancelLesson: CancelLessonUseCase;
   removeLesson: RemoveLessonUseCase;
   getLessonDetails: GetLessonDetailsUseCase;
-  listTaughtLessonsHistory: ListTaughtLessonsHistoryUseCase;
+  listLessons: ListLessonsUseCase;
   lessonsQueryFacade: Pick<LessonsQueryFacade, 'findLessonById'>;
 }
 
@@ -62,8 +65,13 @@ function currentIsoDate(): string {
 }
 
 export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControllerDeps): void {
+  const verifySession = createAuthenticator(deps.tokenVerifier, deps.cookieName);
+  const authenticate = async (request: FastifyRequest): Promise<void> => {
+    if (!request.auth) await verifySession(request);
+  };
+
   // POST /lessons
-  app.post('/lessons', { schema: scheduleLessonSchema }, async (request, reply: FastifyReply) => {
+  app.post('/lessons', { schema: scheduleLessonSchema, onRequest: [authenticate] }, async (request, reply: FastifyReply) => {
     const ctx = getRequestContext(request);
     const idempotencyKey = readIdempotencyKey(request);
     const body = request.body as {
@@ -108,7 +116,7 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
   // PATCH /lessons/:lessonId
   app.patch(
     '/lessons/:lessonId',
-    { schema: updateLessonSchema },
+    { schema: updateLessonSchema, onRequest: [authenticate] },
     async (request, reply: FastifyReply) => {
       const ctx = getRequestContext(request);
       const idempotencyKey = readIdempotencyKey(request);
@@ -150,7 +158,7 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
   // POST /lessons/:lessonId/materials
   app.post(
     '/lessons/:lessonId/materials',
-    { schema: attachLessonMaterialSchema },
+    { schema: attachLessonMaterialSchema, onRequest: [authenticate] },
     async (request, reply: FastifyReply) => {
       const ctx = getRequestContext(request);
       const idempotencyKey = readIdempotencyKey(request);
@@ -174,7 +182,7 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
   // DELETE /lessons/:lessonId/materials/:fileId
   app.delete(
     '/lessons/:lessonId/materials/:fileId',
-    { schema: removeLessonMaterialSchema },
+    { schema: removeLessonMaterialSchema, onRequest: [authenticate] },
     async (request, reply: FastifyReply) => {
       const ctx = getRequestContext(request);
       const idempotencyKey = readIdempotencyKey(request);
@@ -197,7 +205,7 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
   // POST /lessons/:lessonId/teach
   app.post(
     '/lessons/:lessonId/teach',
-    { schema: markLessonAsTaughtSchema },
+    { schema: markLessonAsTaughtSchema, onRequest: [authenticate] },
     async (request, reply: FastifyReply) => {
       const ctx = getRequestContext(request);
       const idempotencyKey = readIdempotencyKey(request);
@@ -233,7 +241,7 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
   // POST /lessons/:lessonId/cancel
   app.post(
     '/lessons/:lessonId/cancel',
-    { schema: cancelLessonSchema },
+    { schema: cancelLessonSchema, onRequest: [authenticate] },
     async (request, reply: FastifyReply) => {
       const ctx = getRequestContext(request);
       const idempotencyKey = readIdempotencyKey(request);
@@ -269,7 +277,7 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
   // GET /lessons/:lessonId
   app.get(
     '/lessons/:lessonId',
-    { schema: getLessonDetailsSchema },
+    { schema: getLessonDetailsSchema, onRequest: [authenticate] },
     async (request, reply: FastifyReply) => {
       const ctx = getRequestContext(request);
       const params = request.params as { lessonId: string };
@@ -287,7 +295,7 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
   );
 
   // GET /lessons
-  app.get('/lessons', { schema: listLessonsSchema }, async (request, reply: FastifyReply) => {
+  app.get('/lessons', { schema: listLessonsSchema, onRequest: [authenticate] }, async (request, reply: FastifyReply) => {
     const ctx = getRequestContext(request);
     const query = request.query as {
       page?: string;
@@ -301,29 +309,30 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
     };
     const pagination = parsePagination(query);
 
-    const history = await deps.listTaughtLessonsHistory.execute({
+    const result = await deps.listLessons.execute({
       actorUserId: ctx.actor.userId,
       actorRole: ctx.actor.role,
       actorMemberId: ctx.actor.memberId,
       correlationId: ctx.correlationId,
       ...(query.classroomGroupId !== undefined && { classroomGroupId: query.classroomGroupId }),
       ...(query.subjectId !== undefined && { subjectId: query.subjectId }),
-      ...(query.memberId !== undefined && { teacherId: query.memberId }),
+      ...(query.memberId !== undefined && { memberId: query.memberId }),
+      ...(query.status !== undefined && { status: query.status }),
       ...(query.startDate !== undefined && { startDate: query.startDate }),
       ...(query.endDate !== undefined && { endDate: query.endDate }),
       page: pagination.page,
-      pageSize: pagination.limit,
+      limit: pagination.limit,
     });
 
     return reply
       .status(200)
-      .send(toLessonListResponse(history.items, pagination.page, pagination.limit, history.totalItems));
+      .send(toLessonListResponse(result.items, pagination.page, pagination.limit, result.totalItems, result.labels));
   });
 
   // DELETE /lessons/:lessonId
   app.delete(
     '/lessons/:lessonId',
-    { schema: removeLessonSchema },
+    { schema: removeLessonSchema, onRequest: [authenticate] },
     async (request, reply: FastifyReply) => {
       const ctx = getRequestContext(request);
       const idempotencyKey = readIdempotencyKey(request);

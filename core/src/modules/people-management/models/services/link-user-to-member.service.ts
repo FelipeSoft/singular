@@ -1,5 +1,6 @@
 import type { IamMemberContract } from '../../../identity-access-management/facades/iam-contract';
 import type { TransactionContext } from '../../../../shared/transaction-context';
+import type { MemberAffiliationType } from '../domain/member-affiliation-type';
 import { PeopleManagementDomainError } from '../domain/member-domain-error';
 import { MemberAuditEventType, type MemberRepository } from '../repositories/member-repository';
 
@@ -8,6 +9,7 @@ export interface LinkUserToMemberInput {
   memberId: string;
   userId: string;
   actorUserId: string;
+  actorRole: MemberAffiliationType;
   correlationId: string;
   transaction?: TransactionContext;
 }
@@ -30,6 +32,9 @@ export class LinkUserToMemberService implements LinkUserToMemberUseCase {
     const member = await this.memberRepository.findById(input.memberId);
     if (!member) throw PeopleManagementDomainError.notFound(input.memberId);
     if (member.status === 'INACTIVE') throw PeopleManagementDomainError.forbidden('The member account is inactive.');
+    if (input.actorRole === 'ADMINISTRATIVE_STAFF' && member.memberAffiliationType === 'COORDINATOR') {
+      throw PeopleManagementDomainError.forbidden('Administrative staff cannot manage coordinator accounts.');
+    }
 
     const linked = await this.memberRepository.findByUserId(input.userId);
     if (linked) throw PeopleManagementDomainError.userAlreadyLinked(linked.memberId, input.userId);

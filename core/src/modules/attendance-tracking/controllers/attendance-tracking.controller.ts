@@ -42,7 +42,7 @@ declare module 'fastify' {
 }
 
 export interface AttendanceTrackingControllerDeps {
-  authenticate?: (request: FastifyRequest) => Promise<void>;
+  authenticate: (request: FastifyRequest) => Promise<void>;
   recordAttendanceService: RecordAttendanceService;
   updateAttendanceService: UpdateAttendanceService;
   requestAbsenceJustificationService: RequestAbsenceJustificationService;
@@ -85,7 +85,7 @@ export function createAttendanceTrackingController(
   deps: AttendanceTrackingControllerDeps,
 ): FastifyPluginAsync {
   const getNow = deps.now ?? (() => new Date());
-  const authPreHandler = deps.authenticate ? [deps.authenticate] : [];
+  const authPreHandler = [deps.authenticate];
 
   return async function attendanceTrackingRoutes(fastify: FastifyInstance): Promise<void> {
     // 1. Registrar Frequência da Aula (Chamada)

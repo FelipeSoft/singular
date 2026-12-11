@@ -88,8 +88,22 @@ import type { LessonsEnrollmentContract } from './modules/lessons/facades/enroll
 import type { LessonsContract } from './modules/lessons/facades/lessons-contract';
 import type { LessonsSubjectClassroomContract } from './modules/lessons/facades/subject-classroom-lessons-contract';
 import type { LessonsTeacherScheduleLookup } from './modules/lessons/facades/teacher-schedule-contract';
+import type { FileUploadLessonConsumerContract } from './modules/lessons/facades/file-upload-contract';
+import type { ObjectStorageLessonConsumerContract } from './modules/lessons/facades/object-storage-contract';
 import { LessonsFacade } from './modules/lessons/facades/lessons-facade';
+import { LessonsQueryFacade } from './modules/lessons/facades/lessons-query-facade';
 import { DrizzleORMLessonRepository } from './modules/lessons/models/repositories/drizzle-lesson-repository';
+import {
+  AttachLessonMaterialService,
+  CancelLessonService,
+  GetLessonDetailsService,
+  ListLessonsService,
+  MarkLessonAsTaughtService,
+  RemoveLessonMaterialService,
+  RemoveLessonService,
+  ScheduleLessonService,
+  UpdateLessonService,
+} from './modules/lessons/models/services';
 import { DrizzleORMMemberRepository } from './modules/people-management/models/repositories/drizzle-member-repository';
 import { PeopleManagementFacade } from './modules/people-management/facades/people-management-facade';
 import { PeopleQueryFacade } from './modules/people-management/facades/people-query-facade';
@@ -101,6 +115,7 @@ import {
   InactivateMemberService,
   LinkUserToMemberService,
   ListMembersService,
+  ListLinkableUsersService,
   ReactivateMemberService,
   RegisterMemberService,
   UpdateMemberDetailsService,
@@ -108,6 +123,7 @@ import {
 import type { AppConfig } from './shared/config';
 import type { DrizzleDatabase } from './shared/drizzle-transaction';
 import { DependencyUnavailableError } from './shared/errors';
+import { createAuthenticator } from './shared/http/auth';
 
 export interface EnrollmentDependencies {
   academicCatalog: AcademicCatalogClassroomEnrollmentContract;
@@ -133,6 +149,8 @@ export interface BootstrapDependencies {
   enrollmentDependencies?: Partial<EnrollmentDependencies>;
   academicCatalog?: AcademicCatalogContract;
   fileUpload?: FileUploadConsumerContract;
+  lessonFileUpload?: FileUploadLessonConsumerContract;
+  objectStorage?: ObjectStorageLessonConsumerContract;
 }
 
 export interface Application {
@@ -188,6 +206,7 @@ export async function bootstrap(
   const peopleManagementFacade = new PeopleManagementFacade(memberRepository);
   const peopleManagementLookup = deps.peopleManagement ?? peopleManagementFacade;
   const lessonRepository = new DrizzleORMLessonRepository(db);
+  const lessonsQueryFacade = new LessonsQueryFacade(lessonRepository);
   const lessonsFacade = deps.lessons ?? new LessonsFacade(lessonRepository);
   const lessonsPeople: LessonsTeacherScheduleLookup = deps.lessonsPeople ?? lessonsFacade;
 
@@ -230,6 +249,7 @@ export async function bootstrap(
     updateCredentials,
     inactivateUser,
     activateUser,
+    peopleManagementFacade,
   );
 
   const authenticateUser = new AuthenticateUserService(
@@ -251,6 +271,7 @@ export async function bootstrap(
     memberRepository,
     iamFacade,
   );
+  const listLinkableUsers = new ListLinkableUsersService(memberRepository, iamFacade);
   const updateMemberDetails = new UpdateMemberDetailsService(
     memberRepository,
     peopleQueryFacade,
@@ -388,6 +409,55 @@ export async function bootstrap(
   const listClassroomGroups = new ListClassroomGroupsService(classroomGroupRepository);
   const getClassroomGroup = new GetClassroomGroupService(classroomGroupRepository);
 
+  const lessonFileUpload: FileUploadLessonConsumerContract = deps.lessonFileUpload ?? {
+    async consumeUpload() {
+      throw new DependencyUnavailableError('File Upload');
+    },
+    async releaseFile() {
+      throw new DependencyUnavailableError('File Upload');
+    },
+    async findAttachedFiles() {
+      throw new DependencyUnavailableError('File Upload');
+    },
+  };
+  const objectStorage: ObjectStorageLessonConsumerContract = deps.objectStorage ?? {
+    async createDownloadUrl() {
+      throw new DependencyUnavailableError('Object Storage');
+    },
+  };
+  const lessonsControllerDeps = {
+    scheduleLesson: new ScheduleLessonService(
+      lessonRepository,
+      lessonsQueryFacade,
+      academicCatalogFacade,
+      deps.peopleManagementTeacherValidation ?? peopleManagementFacade,
+    ),
+    updateLesson: new UpdateLessonService(lessonRepository, lessonsQueryFacade),
+    attachLessonMaterial: new AttachLessonMaterialService(lessonRepository, lessonFileUpload),
+    removeLessonMaterial: new RemoveLessonMaterialService(lessonRepository, lessonFileUpload),
+    markLessonAsTaught: new MarkLessonAsTaughtService(
+      lessonRepository,
+      enrollmentsFacade,
+      attendanceTrackingFacade,
+    ),
+    cancelLesson: new CancelLessonService(lessonRepository, attendanceTrackingFacade),
+    removeLesson: new RemoveLessonService(lessonRepository),
+    getLessonDetails: new GetLessonDetailsService(
+      lessonRepository,
+      enrollmentsFacade,
+      lessonFileUpload,
+      objectStorage,
+    ),
+    listLessons: new ListLessonsService(
+      lessonRepository,
+      enrollmentsFacade,
+      academicCatalogFacade,
+    ),
+    lessonsQueryFacade,
+    tokenVerifier,
+    cookieName: config.cookie.name,
+  };
+
   const app = await buildApp({
     logger: deps.logger,
     corsOrigins: config.corsOrigins,
@@ -456,6 +526,7 @@ export async function bootstrap(
     people: {
       registerMember,
       linkUserToMember,
+      listLinkableUsers,
       updateMemberDetails,
       inactivateMember,
       reactivateMember,
@@ -465,6 +536,7 @@ export async function bootstrap(
       cookieName: config.cookie.name,
     },
     attendanceTracking: {
+      authenticate: createAuthenticator(tokenVerifier, config.cookie.name),
       recordAttendanceService,
       updateAttendanceService,
       requestAbsenceJustificationService,
@@ -473,6 +545,7 @@ export async function bootstrap(
       getStudentAttendanceSummaryService,
       listAbsenceJustificationsService,
     },
+    lessons: lessonsControllerDeps,
     academicCatalog: {
       createCourse,
       updateCourseDetails,

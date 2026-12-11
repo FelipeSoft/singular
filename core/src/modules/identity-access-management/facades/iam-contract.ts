@@ -17,6 +17,25 @@ export interface ValidateUserForMemberLinkOutput {
   role: UserRole | null;
 }
 
+export interface ListAvailableUsersForMemberLinkInput {
+  expectedRole: UserRole;
+  search: string;
+  page: number;
+  limit: number;
+  correlationId: string;
+}
+export interface AvailableUserForMemberLink {
+  userId: string;
+  email: string;
+  role: UserRole;
+  status: UserStatus;
+}
+export interface ListAvailableUsersForMemberLinkOutput {
+  items: AvailableUserForMemberLink[];
+  page: number;
+  limit: number;
+  total: number;
+}
 export interface SyncMemberEmailInput {
   userId: string;
   newEmail: string;
@@ -57,6 +76,9 @@ export interface RestoreUserAccessForMemberOutput {
 
 export interface IamMemberContract {
   validateUserForMemberLink(input: ValidateUserForMemberLinkInput): Promise<ValidateUserForMemberLinkOutput>;
+  listAvailableUsersForMemberLink(
+    input: ListAvailableUsersForMemberLinkInput,
+  ): Promise<ListAvailableUsersForMemberLinkOutput>;
   syncMemberEmail(input: SyncMemberEmailInput): Promise<{ userId: string; email: string; updatedAt: Date }>;
   revokeUserAccessForMember(input: RevokeUserAccessForMemberInput): Promise<RevokeUserAccessForMemberOutput>;
   restoreUserAccessForMember(input: RestoreUserAccessForMemberInput): Promise<RestoreUserAccessForMemberOutput>;

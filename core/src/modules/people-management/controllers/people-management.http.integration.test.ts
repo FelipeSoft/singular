@@ -15,10 +15,87 @@ afterAll(async () => {
   await database?.dispose();
 });
 beforeEach(async () => {
-  await database.pool.query('TRUNCATE member_audit_events, members');
+  await database.pool.query('TRUNCATE member_audit_events, members, iam_audit_events, users');
 });
 
 describe('People Management HTTP (IT-MEM)', () => {
+  it('IT-FAC-31 — lista contas elegíveis e aplica as regras de vínculo', async () => {
+    await h.seedUser('secretaria@sanquim.edu.br', UserRole.ADMINISTRATIVE_STAFF);
+    const cookie = await h.login('secretaria@sanquim.edu.br');
+    const targetMember = await h.seedMember({ email: 'aluno-alvo@sanquim.edu.br' });
+    const linkedMember = await h.seedMember({
+      cpf: '11144477735',
+      email: 'aluno-ja-vinculado@sanquim.edu.br',
+      affiliation: 'STUDENT',
+    });
+    const competingMember = await h.seedMember({
+      cpf: '39053344705',
+      email: 'aluno-concorrente@sanquim.edu.br',
+      affiliation: 'STUDENT',
+    });
+    const coordinatorMember = await h.seedMember({
+      cpf: '93541134780',
+      email: 'coordenador@sanquim.edu.br',
+      affiliation: 'COORDINATOR',
+    });
+    const eligibleUser = await h.seedUser('aluno-disponivel@sanquim.edu.br', UserRole.STUDENT);
+    const linkedUser = await h.seedUser('aluno-vinculado@sanquim.edu.br', UserRole.STUDENT);
+    await h.seedUser('aluno-perfil-incompativel@sanquim.edu.br', UserRole.TEACHER);
+
+    const linked = await h.call({
+      method: 'PATCH',
+      url: `/api/v1/members/${linkedMember.memberId}/link-user`,
+      cookie,
+      payload: { userId: linkedUser.userId },
+    });
+    expect(linked.statusCode).toBe(204);
+
+    const response = await h.call({
+      method: 'GET',
+      url: `/api/v1/members/${targetMember.memberId}/linkable-users?search=aluno&page=1&limit=20`,
+      cookie,
+    });
+    expect(response.statusCode).toBe(200);
+    const body = JSON.parse(response.body) as {
+      data: Array<{ userId: string; email: string; role: string; status: string }>;
+      meta: { total: number };
+    };
+    expect(body.meta.total).toBe(1);
+    expect(body.data).toEqual([
+      { userId: eligibleUser.userId, email: eligibleUser.email, role: 'STUDENT', status: 'ACTIVE' },
+    ]);
+
+    const competingLink = await h.call({
+      method: 'PATCH',
+      url: `/api/v1/members/${competingMember.memberId}/link-user`,
+      cookie,
+      payload: { userId: eligibleUser.userId },
+    });
+    expect(competingLink.statusCode).toBe(204);
+
+    const staleCandidateLink = await h.call({
+      method: 'PATCH',
+      url: `/api/v1/members/${targetMember.memberId}/link-user`,
+      cookie,
+      payload: { userId: eligibleUser.userId },
+    });
+    expect(staleCandidateLink.statusCode).toBe(409);
+
+    const linkedTarget = await h.call({
+      method: 'GET',
+      url: `/api/v1/members/${linkedMember.memberId}/linkable-users?search=aluno&page=1&limit=20`,
+      cookie,
+    });
+    expect(linkedTarget.statusCode).toBe(409);
+
+    const coordinatorCandidates = await h.call({
+      method: 'GET',
+      url: `/api/v1/members/${coordinatorMember.memberId}/linkable-users?search=aluno&page=1&limit=20`,
+      cookie,
+    });
+    expect(coordinatorCandidates.statusCode).toBe(403);
+  });
+
   it('cadastro, listagem, consulta única, CNPJ repetido e CPF imutável', async () => {
     await h.seedUser('secretaria@sanquim.edu.br', UserRole.ADMINISTRATIVE_STAFF);
     const cookie = await h.login('secretaria@sanquim.edu.br');

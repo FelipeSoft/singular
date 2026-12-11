@@ -143,26 +143,24 @@ describe('Attendance Tracking HTTP Integration (IT-ATT-01 & Endpoints 1..7)', ()
       console.error('FASTIFY_INTERNAL_ERROR:', error);
     });
     installProblemHandlers(app);
-    app.addHook(
-      'onRequest',
-      createAuthenticator(
-        {
-          verify: async (token) => {
-            const parsed = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
-            return {
-              userId: parsed.userId,
-              memberId: parsed.memberId,
-              role: parsed.role,
-              expiresAt: new Date('2099-01-01T00:00:00.000Z'),
-            };
-          },
+    const authenticate = createAuthenticator(
+      {
+        verify: async (token) => {
+          const parsed = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
+          return {
+            userId: parsed.userId,
+            memberId: parsed.memberId,
+            role: parsed.role,
+            expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+          };
         },
-        COOKIE_NAME,
-      ),
+      },
+      COOKIE_NAME,
     );
 
     await app.register(
       createAttendanceTrackingController({
+        authenticate,
         recordAttendanceService: new RecordAttendanceService({
           attendanceRepository,
           lessonsFacade: stubLessons,

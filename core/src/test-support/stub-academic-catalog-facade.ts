@@ -21,6 +21,9 @@ import type {
 } from '../modules/academic-catalog/facades/classroom-enrollment-contract';
 import type {
   AcademicCatalogContract as AcademicCatalogOperationsContract,
+  GetLessonDisplayLabelsInput,
+  GetLessonDisplayLabelsOutput,
+  LessonDisplayLabel,
   ValidateClassroomAndSubjectForLessonInput,
   ValidateClassroomAndSubjectForLessonOutput,
   ValidateTeacherScopeInput as LessonTeacherScopeInput,
@@ -69,6 +72,7 @@ export class StubAcademicCatalogFacade
   private readonly minimums = new Map<string, TermMinimumRequirementsOutput>();
   private readonly teacherScopes: TeacherScopeFixture[] = [];
   private readonly attendanceMinimums = new Map<string, number>();
+  private readonly lessonDisplayLabels = new Map<string, LessonDisplayLabel>();
   private readonly commands = new Map<
     string,
     { type: 'reserve' | 'release'; target: string; result: ReserveClassroomSeatOutput }
@@ -125,6 +129,22 @@ export class StubAcademicCatalogFacade
     return this;
   }
 
+  seedLessonDisplayLabel(
+    label: Omit<LessonDisplayLabel, 'courseName' | 'subjectName' | 'academicTerm' | 'sortKey'> &
+      Partial<Pick<LessonDisplayLabel, 'courseName' | 'subjectName' | 'academicTerm' | 'sortKey'>>,
+  ): this {
+    this.validateIds(label.classroomGroupId, label.subjectId);
+    const key = `${label.classroomGroupId.toLowerCase()}:${label.subjectId.toLowerCase()}`;
+    this.lessonDisplayLabels.set(key, {
+      ...label,
+      courseName: label.courseName ?? null,
+      subjectName: label.subjectName ?? null,
+      academicTerm: label.academicTerm ?? null,
+      sortKey: label.sortKey ?? null,
+    });
+    return this;
+  }
+
   classroom(classroomGroupId: string): ClassroomFixture | undefined {
     const classroom = this.classrooms.get(classroomGroupId.toLowerCase());
     return classroom ? structuredClone(classroom) : undefined;
@@ -152,6 +172,7 @@ export class StubAcademicCatalogFacade
     this.minimums.clear();
     this.teacherScopes.length = 0;
     this.attendanceMinimums.clear();
+    this.lessonDisplayLabels.clear();
     this.commands.clear();
     this.nextReleaseFailure = undefined;
     this.nextReserveFailure = undefined;
@@ -177,6 +198,28 @@ export class StubAcademicCatalogFacade
         75,
       sourceScope: 'DEFAULT',
       notes: null,
+    };
+  }
+
+  async getLessonDisplayLabels(
+    input: GetLessonDisplayLabelsInput,
+  ): Promise<GetLessonDisplayLabelsOutput> {
+    this.validateIds(
+      input.correlationId,
+      ...input.selections.flatMap((selection) => [selection.classroomGroupId, selection.subjectId]),
+    );
+    return {
+      labels: input.selections.map((selection) =>
+        this.lessonDisplayLabels.get(
+          `${selection.classroomGroupId.toLowerCase()}:${selection.subjectId.toLowerCase()}`,
+        ) ?? {
+          ...selection,
+          courseName: null,
+          subjectName: null,
+          academicTerm: null,
+          sortKey: null,
+        },
+      ),
     };
   }
 
@@ -416,7 +459,7 @@ export type {
 };
 
 export class AcademicCatalogLessonConsumerFacade
-  implements Pick<AcademicCatalogOperationsContract, 'validateClassroomAndSubjectForLesson' | 'validateTeacherScope'>
+  implements Pick<AcademicCatalogOperationsContract, 'validateClassroomAndSubjectForLesson' | 'validateTeacherScope' | 'getLessonDisplayLabels'>
 {
   private readonly lessonOfferings = new Map<
     string,
@@ -428,6 +471,7 @@ export class AcademicCatalogLessonConsumerFacade
     }
   >();
   private readonly teacherScopes: TeacherScopeFixture[] = [];
+  private readonly lessonDisplayLabels = new Map<string, LessonDisplayLabel>();
 
   readonly validateTeacherScopeCalls: LessonTeacherScopeInput[] = [];
 
@@ -457,6 +501,30 @@ export class AcademicCatalogLessonConsumerFacade
   seedTeacherScope(scope: TeacherScopeFixture): this {
     this.teacherScopes.push({ ...scope });
     return this;
+  }
+
+  seedLessonDisplayLabel(label: LessonDisplayLabel): this {
+    this.lessonDisplayLabels.set(
+      `${label.classroomGroupId.toLowerCase()}:${label.subjectId.toLowerCase()}`,
+      { ...label },
+    );
+    return this;
+  }
+
+  async getLessonDisplayLabels(input: GetLessonDisplayLabelsInput): Promise<GetLessonDisplayLabelsOutput> {
+    return {
+      labels: input.selections.map((selection) =>
+        this.lessonDisplayLabels.get(
+          `${selection.classroomGroupId.toLowerCase()}:${selection.subjectId.toLowerCase()}`,
+        ) ?? {
+          ...selection,
+          courseName: null,
+          subjectName: null,
+          academicTerm: null,
+          sortKey: null,
+        },
+      ),
+    };
   }
 
   async validateClassroomAndSubjectForLesson(

@@ -86,6 +86,17 @@ export class DrizzleORMMemberRepository implements MemberRepository {
     return row ? Member.with(toProps(row)) : null;
   }
 
+  async findLinkedUserIds(userIds: string[]): Promise<string[]> {
+    if (userIds.length === 0 || userIds.length > 100) throw new Error('userIds must contain from 1 to 100 IDs');
+    const valid = [...new Set(userIds)].filter((id) => UUID_PATTERN.test(id));
+    if (valid.length !== userIds.length) throw new Error('userIds must contain valid unique UUIDs');
+    const rows = await this.db
+      .select({ userId: members.userId })
+      .from(members)
+      .where(inArray(members.userId, valid));
+    return rows.flatMap((row) => row.userId ? [row.userId] : []);
+  }
+
   async findManyByIds(memberIds: string[]): Promise<Member[]> {
     if (memberIds.length === 0 || memberIds.length > 100) throw new Error('memberIds must contain from 1 to 100 IDs');
     const valid = [...new Set(memberIds)].filter((id) => UUID_PATTERN.test(id));

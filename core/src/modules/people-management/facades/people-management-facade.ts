@@ -69,6 +69,10 @@ export class PeopleManagementFacade {
     return member ? summary(member.toSnapshot()) : null;
   }
 
+  async findLinkedUserIds(userIds: string[], _correlationId: string): Promise<string[]> {
+    return this.memberRepository.findLinkedUserIds(userIds);
+  }
+
   async validateRequesterScope(input: ValidateRequesterScopeInput): Promise<ValidateRequesterScopeOutput> {
     if (!input.requesterMemberId) return { isAuthorized: false, resolvedMemberId: null, role: null, reason: 'Member is not linked to the requester' };
     const member = await this.memberRepository.findById(input.requesterMemberId);

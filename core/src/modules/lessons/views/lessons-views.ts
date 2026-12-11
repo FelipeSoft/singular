@@ -1,6 +1,7 @@
 import type { PaginatedResponse } from '../../../shared/http/pagination';
 import type { LessonProps, LessonStatus } from '../models/domain/lesson';
 import type { LessonMaterialDetail } from '../models/services';
+import type { LessonDisplayLabel } from '../../academic-catalog/facades/academic-catalog-operations-contract';
 
 export interface LessonResponse {
   lessonId: string;
@@ -30,6 +31,13 @@ export interface LessonMaterialResponse {
 
 export interface LessonDetailsResponse extends LessonResponse {
   materials: LessonMaterialResponse[];
+}
+
+export interface LessonListItemResponse extends LessonResponse {
+  courseName: string | null;
+  subjectName: string | null;
+  academicTerm: string | null;
+  sortKey: number | null;
 }
 
 export const toLessonResponse = (
@@ -73,7 +81,21 @@ export const toLessonListResponse = (
   page: number,
   limit: number,
   total: number,
-): PaginatedResponse<LessonResponse> => ({
-  data: items.map(toLessonResponse),
+  labels: LessonDisplayLabel[],
+): PaginatedResponse<LessonListItemResponse> => ({
+  data: items.map((item) => {
+    const label = labels.find(
+      (candidate) =>
+        candidate.classroomGroupId.toLowerCase() === item.classroomGroupId.toLowerCase() &&
+        candidate.subjectId.toLowerCase() === item.subjectId.toLowerCase(),
+    );
+    return {
+      ...toLessonResponse(item),
+      courseName: label?.courseName ?? null,
+      subjectName: label?.subjectName ?? null,
+      academicTerm: label?.academicTerm ?? null,
+      sortKey: label?.sortKey ?? null,
+    };
+  }),
   meta: { page, limit, total },
 });

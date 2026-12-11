@@ -7,3 +7,4 @@ export * from './cancel-lesson.service';
 export * from './remove-lesson.service';
 export * from './get-lesson-details.service';
 export * from './list-taught-lessons-history.service';
+export * from './list-lessons.service';

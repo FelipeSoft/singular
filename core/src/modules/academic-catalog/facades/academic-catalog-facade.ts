@@ -17,6 +17,8 @@ import type {
   GetClassroomSeatStateOutput,
   GetClassroomOccupancyForReportInput,
   GetClassroomOccupancyForReportOutput,
+  GetLessonDisplayLabelsInput,
+  GetLessonDisplayLabelsOutput,
   GetTermMinimumRequirementsInput,
   ReleaseClassroomSeatInput,
   ReleaseClassroomSeatOutput,
@@ -316,6 +318,47 @@ export class AcademicCatalogFacade implements AcademicCatalogContract {
       isTeacherAssigned,
       assignedTeacherId: offering.teacherId,
       reasons,
+    };
+  }
+
+  async getLessonDisplayLabels(
+    input: GetLessonDisplayLabelsInput,
+  ): Promise<GetLessonDisplayLabelsOutput> {
+    const selections = [...new Map(
+      input.selections.map((selection) => [
+        `${selection.classroomGroupId.toLowerCase()}:${selection.subjectId.toLowerCase()}`,
+        selection,
+      ]),
+    ).values()];
+    const groups = await Promise.all(
+      [...new Set(selections.map((selection) => selection.classroomGroupId))]
+        .map(async (classroomGroupId) => [
+          classroomGroupId,
+          await this.classroomGroupRepository.findById(classroomGroupId),
+        ] as const),
+    );
+    const groupsById = new Map(groups.map(([id, group]) => [id.toLowerCase(), group]));
+    const courseIds = [...new Set(groups.flatMap(([, group]) => group ? [group.courseId] : []))];
+    const courses = await Promise.all(
+      courseIds.map(async (courseId) => [courseId, await this.courseRepository.findById(courseId)] as const),
+    );
+    const coursesById = new Map(courses.map(([id, course]) => [id.toLowerCase(), course]));
+
+    return {
+      labels: selections.map((selection) => {
+        const group = groupsById.get(selection.classroomGroupId.toLowerCase());
+        const course = group ? coursesById.get(group.courseId.toLowerCase()) : null;
+        const subject = course?.subjects.find(
+          (item) => item.subjectId.toLowerCase() === selection.subjectId.toLowerCase(),
+        );
+        return {
+          ...selection,
+          courseName: course?.name ?? null,
+          subjectName: subject?.name ?? null,
+          academicTerm: group?.academicTerm ?? null,
+          sortKey: group?.sortKey ?? null,
+        };
+      }),
     };
   }
 

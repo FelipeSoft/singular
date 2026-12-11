@@ -90,3 +90,15 @@ export const listMembersSchema = {
     },
   },
 } as const;
+
+export const listLinkableUsersSchema = {
+  params: memberIdParams,
+  querystring: {
+    type: 'object',
+    required: ['search'],
+    properties: {
+      ...paginationQueryProperties,
+      search: { type: 'string', minLength: 2, maxLength: 255 },
+    },
+  },
+} as const;
