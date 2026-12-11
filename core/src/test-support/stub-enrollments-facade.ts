@@ -1,3 +1,4 @@
+import { validate as isUuid } from 'uuid';
 import type {
   EnrollmentsClassroomContract,
   HasActiveEnrollmentsForClassroomInput,
@@ -21,13 +22,8 @@ export interface SeededActiveEnrollment {
   studentId: string;
   classroomGroupId: string;
   subjectIds: string[];
-  status:
-    | 'PENDING'
-    | 'ACTIVE'
-    | 'LOCKED'
-    | 'CANCELED'
-    | 'COMPLETED'
-    | 'FAILED';
+  status?: 'PENDING' | 'ACTIVE' | 'LOCKED' | 'CANCELED' | 'COMPLETED' | 'FAILED';
+  courseId?: string;
 }
 
 export interface EnrollmentsFacadeCall {
@@ -35,15 +31,24 @@ export interface EnrollmentsFacadeCall {
   input: ValidateActiveStudentEnrollmentInput;
 }
 
-/**
- * Stub estrito para as consultas de matrícula usadas por Academic Catalog e Attendance.
- */
+export interface EnrollmentsLessonConsumerFacade
+  extends ActiveStudentEnrollmentContract {
+  listActiveStudentsForClassroomSubject(
+    input: ListActiveStudentsForClassroomSubjectInput,
+  ): Promise<ListActiveStudentsForClassroomSubjectOutput>;
+}
+
 export class StubEnrollmentsFacade
-  implements EnrollmentsClassroomContract, ActiveStudentEnrollmentContract
+  implements
+    EnrollmentsClassroomContract,
+    ActiveStudentEnrollmentContract
 {
   readonly classroomCalls: HasActiveEnrollmentsForClassroomInput[] = [];
   readonly subjectCalls: HasActiveEnrollmentsForSubjectInput[] = [];
+  readonly listActiveStudentsCalls: ListActiveStudentsForClassroomSubjectInput[] = [];
+  readonly validateActiveEnrollmentCalls: ValidateActiveStudentEnrollmentInput[] = [];
 
+  private readonly activeStudentsByKey = new Map<string, string[]>();
   private readonly activeClassroomCounts = new Map<string, number>();
   private readonly activeSubjectCounts = new Map<string, number>();
   private readonly enrollments: SeededActiveEnrollment[] = [];
@@ -51,14 +56,44 @@ export class StubEnrollmentsFacade
   private nextFailure: Error | null = null;
   private injectedError: Error | null = null;
 
+  seedActiveStudents(
+    classroomGroupId: string,
+    subjectId: string,
+    studentIds: string[],
+  ): this {
+    this.validateIds(classroomGroupId, subjectId, ...studentIds);
+    this.activeStudentsByKey.set(
+      `${classroomGroupId.toLowerCase()}::${subjectId.toLowerCase()}`,
+      [...studentIds],
+    );
+    return this;
+  }
+
   seedClassroomActiveEnrollments(
     classroomGroupId: string,
     count: number,
   ): this {
-    this.activeClassroomCounts.set(
-      classroomGroupId.toLowerCase(),
-      Math.max(0, count),
-    );
+    this.validateIds(classroomGroupId);
+    this.validateCount(count);
+    this.activeClassroomCounts.set(classroomGroupId.toLowerCase(), count);
+    return this;
+  }
+
+  seedActiveEnrollment(params: {
+    studentId: string;
+    classroomGroupId: string;
+    enrollmentId: string;
+    subjectIds?: string[] | null;
+    courseId?: string;
+  }): this {
+    this.seedEnrollment({
+      enrollmentId: params.enrollmentId,
+      studentId: params.studentId,
+      classroomGroupId: params.classroomGroupId,
+      subjectIds: params.subjectIds ? [...params.subjectIds] : [],
+      status: 'ACTIVE',
+      ...(params.courseId && { courseId: params.courseId }),
+    });
     return this;
   }
 
@@ -67,16 +102,26 @@ export class StubEnrollmentsFacade
     subjectId: string,
     count: number,
   ): this {
+    this.validateIds(courseId, subjectId);
+    this.validateCount(count);
     this.activeSubjectCounts.set(
       `${courseId.toLowerCase()}:${subjectId.toLowerCase()}`,
-      Math.max(0, count),
+      count,
     );
     return this;
   }
 
   seedEnrollment(enrollment: SeededActiveEnrollment): this {
+    this.validateIds(
+      enrollment.enrollmentId,
+      enrollment.studentId,
+      enrollment.classroomGroupId,
+      ...(enrollment.courseId ? [enrollment.courseId] : []),
+      ...enrollment.subjectIds,
+    );
     this.enrollments.push({
       ...enrollment,
+      status: enrollment.status ?? 'ACTIVE',
       subjectIds: [...enrollment.subjectIds],
     });
     return this;
@@ -94,7 +139,10 @@ export class StubEnrollmentsFacade
   clear(): void {
     this.classroomCalls.length = 0;
     this.subjectCalls.length = 0;
+    this.listActiveStudentsCalls.length = 0;
+    this.validateActiveEnrollmentCalls.length = 0;
     this.calls.length = 0;
+    this.activeStudentsByKey.clear();
     this.activeClassroomCounts.clear();
     this.activeSubjectCounts.clear();
     this.enrollments.length = 0;
@@ -118,10 +166,21 @@ export class StubEnrollmentsFacade
       ...(input.subjectId ? [input.subjectId] : []),
     );
     this.classroomCalls.push({ ...input });
-    this.failIfRequested();
+    this.consumeFailure();
 
+    const key = input.classroomGroupId.toLowerCase();
     const activeEnrollmentCount =
-      this.activeClassroomCounts.get(input.classroomGroupId.toLowerCase()) ?? 0;
+      this.activeClassroomCounts.get(key) ??
+      this.enrollments.filter(
+        (enrollment) =>
+          enrollment.status === 'ACTIVE' &&
+          enrollment.classroomGroupId.toLowerCase() === key &&
+          (!input.subjectId ||
+            enrollment.subjectIds.some(
+              (subjectId) =>
+                subjectId.toLowerCase() === input.subjectId?.toLowerCase(),
+            )),
+      ).length;
     return {
       hasActiveEnrollments: activeEnrollmentCount > 0,
       activeEnrollmentCount,
@@ -133,10 +192,19 @@ export class StubEnrollmentsFacade
   ): Promise<HasActiveEnrollmentsForSubjectOutput> {
     this.validateIds(input.courseId, input.subjectId, input.correlationId);
     this.subjectCalls.push({ ...input });
-    this.failIfRequested();
+    this.consumeFailure();
 
     const key = `${input.courseId.toLowerCase()}:${input.subjectId.toLowerCase()}`;
-    const activeEnrollmentCount = this.activeSubjectCounts.get(key) ?? 0;
+    const activeEnrollmentCount =
+      this.activeSubjectCounts.get(key) ??
+      this.enrollments.filter(
+        (enrollment) =>
+          enrollment.status === 'ACTIVE' &&
+          enrollment.courseId?.toLowerCase() === input.courseId.toLowerCase() &&
+          enrollment.subjectIds.some(
+            (subjectId) => subjectId.toLowerCase() === input.subjectId.toLowerCase(),
+          ),
+      ).length;
     return {
       hasActiveEnrollments: activeEnrollmentCount > 0,
       activeEnrollmentCount,
@@ -151,24 +219,23 @@ export class StubEnrollmentsFacade
       input.subjectId,
       input.correlationId,
     );
-    this.failIfRequested();
+    this.listActiveStudentsCalls.push({ ...input });
+    this.consumeFailure();
 
-    const activeStudentIds = [
-      ...new Set(
-        this.enrollments
-          .filter(
-            (enrollment) =>
-              enrollment.status === 'ACTIVE' &&
-              enrollment.classroomGroupId.toLowerCase() ===
-                input.classroomGroupId.toLowerCase() &&
-              enrollment.subjectIds.some(
-                (subjectId) =>
-                  subjectId.toLowerCase() === input.subjectId.toLowerCase(),
-              ),
-          )
-          .map((enrollment) => enrollment.studentId),
-      ),
-    ];
+    const key = `${input.classroomGroupId.toLowerCase()}::${input.subjectId.toLowerCase()}`;
+    const seededStudents = this.activeStudentsByKey.get(key) ?? [];
+    const enrolledStudents = this.enrollments
+      .filter(
+        (enrollment) =>
+          enrollment.status === 'ACTIVE' &&
+          enrollment.classroomGroupId.toLowerCase() ===
+            input.classroomGroupId.toLowerCase() &&
+          enrollment.subjectIds.some(
+            (subjectId) => subjectId.toLowerCase() === input.subjectId.toLowerCase(),
+          ),
+      )
+      .map((enrollment) => enrollment.studentId);
+    const activeStudentIds = [...new Set([...seededStudents, ...enrolledStudents])];
     return { activeStudentIds, totalCount: activeStudentIds.length };
   }
 
@@ -181,11 +248,12 @@ export class StubEnrollmentsFacade
       input.correlationId,
       ...(input.subjectId ? [input.subjectId] : []),
     );
+    this.validateActiveEnrollmentCalls.push({ ...input });
     this.calls.push({
       method: 'validateActiveStudentEnrollment',
       input: { ...input },
     });
-    this.failIfRequested();
+    this.consumeFailure();
 
     const match = this.enrollments.find(
       (enrollment) =>
@@ -206,19 +274,23 @@ export class StubEnrollmentsFacade
   }
 
   private validateIds(...ids: string[]): void {
-    if (!ids.every((id) => typeof id === 'string' && UUID_PATTERN.test(id))) {
+    if (!ids.every((id) => isUuid(id) && UUID_PATTERN.test(id))) {
       throw new Error('Expected UUID identifiers');
     }
   }
 
-  private failIfRequested(): void {
+  private validateCount(count: number): void {
+    if (!Number.isInteger(count) || count < 0) {
+      throw new Error('Count must be a non-negative integer');
+    }
+  }
+
+  private consumeFailure(): void {
     if (this.nextFailure) {
       const error = this.nextFailure;
       this.nextFailure = null;
       throw error;
     }
-    if (this.injectedError) {
-      throw this.injectedError;
-    }
+    if (this.injectedError) throw this.injectedError;
   }
 }

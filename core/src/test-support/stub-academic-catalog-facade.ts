@@ -3,13 +3,21 @@ import type {
   AcademicCatalogContract,
   GetAttendanceMinimumThresholdInput,
   GetAttendanceMinimumThresholdOutput,
-  ValidateTeacherScopeInput,
-  ValidateTeacherScopeOutput,
+  ValidateTeacherScopeInput as AttendanceTeacherScopeInput,
+  ValidateTeacherScopeOutput as AttendanceTeacherScopeOutput,
 } from '../modules/academic-catalog/facades/academic-catalog-contract';
 import type {
-  AcademicCatalogClassroomEnrollmentContract, ClassroomGroupStatus, GetClassroomSeatStateInput,
-  GetClassroomSeatStateOutput, GetTermMinimumRequirementsInput, ReleaseClassroomSeatInput, ReserveClassroomSeatInput,
-  ReserveClassroomSeatOutput, TermMinimumRequirementsOutput, ValidateEnrollmentSelectionInput, ValidateEnrollmentSelectionOutput,
+  AcademicCatalogClassroomEnrollmentContract,
+  ClassroomGroupStatus,
+  GetClassroomSeatStateInput,
+  GetClassroomSeatStateOutput,
+  GetTermMinimumRequirementsInput,
+  ReleaseClassroomSeatInput,
+  ReserveClassroomSeatInput,
+  ReserveClassroomSeatOutput,
+  TermMinimumRequirementsOutput,
+  ValidateEnrollmentSelectionInput,
+  ValidateEnrollmentSelectionOutput,
 } from '../modules/academic-catalog/facades/classroom-enrollment-contract';
 import type { TransactionContext } from '../shared/transaction-context';
 
@@ -33,37 +41,61 @@ function catalogError(code: string): Error {
   return Object.assign(new Error(code), { code });
 }
 
-export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnrollmentContract, AcademicCatalogContract {
+export class StubAcademicCatalogFacade
+  implements AcademicCatalogClassroomEnrollmentContract, AcademicCatalogContract
+{
   readonly selections: ValidateEnrollmentSelectionInput[] = [];
   readonly seatReads: GetClassroomSeatStateInput[] = [];
-  readonly reserves: Array<{ input: ReserveClassroomSeatInput; transaction: TransactionContext | undefined }> = [];
-  readonly releases: Array<{ input: ReleaseClassroomSeatInput; transaction: TransactionContext | undefined }> = [];
+  readonly reserves: Array<{
+    input: ReserveClassroomSeatInput;
+    transaction: TransactionContext | undefined;
+  }> = [];
+  readonly releases: Array<{
+    input: ReleaseClassroomSeatInput;
+    transaction: TransactionContext | undefined;
+  }> = [];
   readonly minimumReads: GetTermMinimumRequirementsInput[] = [];
+  readonly validateTeacherScopeCalls: AttendanceTeacherScopeInput[] = [];
+
   private readonly classrooms = new Map<string, ClassroomFixture>();
   private readonly courses = new Map<string, 'ACTIVE' | 'INACTIVE'>();
   private readonly minimums = new Map<string, TermMinimumRequirementsOutput>();
   private readonly teacherScopes: TeacherScopeFixture[] = [];
   private readonly attendanceMinimums = new Map<string, number>();
-  private readonly commands = new Map<string, { type: 'reserve' | 'release'; target: string; result: ReserveClassroomSeatOutput }>();
+  private readonly commands = new Map<
+    string,
+    { type: 'reserve' | 'release'; target: string; result: ReserveClassroomSeatOutput }
+  >();
   private nextReleaseFailure: Error | undefined;
   private nextReserveFailure: Error | undefined;
 
   seedCourse(courseId: string, status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE'): this {
-    this.courses.set(courseId, status);
+    this.validateIds(courseId);
+    this.courses.set(courseId.toLowerCase(), status);
     return this;
   }
 
   seedClassroom(classroom: ClassroomFixture): this {
-    this.classrooms.set(classroom.classroomGroupId, structuredClone(classroom));
+    this.validateIds(classroom.classroomGroupId, classroom.courseId);
+    this.classrooms.set(classroom.classroomGroupId.toLowerCase(), structuredClone(classroom));
     return this;
   }
 
-  seedMinimums(classroomGroupId: string, sortKey: number, minimums: TermMinimumRequirementsOutput): this {
-    this.minimums.set(`${classroomGroupId}:${sortKey}`, structuredClone(minimums));
+  seedMinimums(
+    classroomGroupId: string,
+    sortKey: number,
+    minimums: TermMinimumRequirementsOutput,
+  ): this {
+    this.minimums.set(`${classroomGroupId.toLowerCase()}:${sortKey}`, structuredClone(minimums));
     return this;
   }
 
   seedTeacherScope(scope: TeacherScopeFixture): this {
+    this.validateIds(
+      scope.teacherId,
+      ...(scope.classroomGroupId ? [scope.classroomGroupId] : []),
+      ...(scope.subjectId ? [scope.subjectId] : []),
+    );
     this.teacherScopes.push({ ...scope });
     return this;
   }
@@ -72,15 +104,23 @@ export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnroll
     minimumAttendancePercentage: number,
     scope: Pick<TeacherScopeFixture, 'classroomGroupId' | 'subjectId'> = {},
   ): this {
+    if (
+      !Number.isFinite(minimumAttendancePercentage) ||
+      minimumAttendancePercentage < 0 ||
+      minimumAttendancePercentage > 100
+    ) {
+      throw new Error('Invalid minimumAttendancePercentage');
+    }
     this.attendanceMinimums.set(
-      `${scope.classroomGroupId ?? '*'}:${scope.subjectId ?? '*'}`,
+      `${scope.classroomGroupId?.toLowerCase() ?? '*'}:${scope.subjectId?.toLowerCase() ?? '*'}`,
       minimumAttendancePercentage,
     );
     return this;
   }
 
   classroom(classroomGroupId: string): ClassroomFixture | undefined {
-    return structuredClone(this.classrooms.get(classroomGroupId));
+    const classroom = this.classrooms.get(classroomGroupId.toLowerCase());
+    return classroom ? structuredClone(classroom) : undefined;
   }
 
   failNextReleaseWith(error: Error): this {
@@ -99,6 +139,7 @@ export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnroll
     this.reserves.length = 0;
     this.releases.length = 0;
     this.minimumReads.length = 0;
+    this.validateTeacherScopeCalls.length = 0;
     this.classrooms.clear();
     this.courses.clear();
     this.minimums.clear();
@@ -117,9 +158,9 @@ export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnroll
       ...(input.classroomGroupId ? [input.classroomGroupId] : []),
       ...(input.subjectId ? [input.subjectId] : []),
     );
-    const exactKey = `${input.classroomGroupId ?? '*'}:${input.subjectId ?? '*'}`;
-    const classroomKey = `${input.classroomGroupId ?? '*'}:*`;
-    const subjectKey = `*:${input.subjectId ?? '*'}`;
+    const exactKey = `${input.classroomGroupId?.toLowerCase() ?? '*'}:${input.subjectId?.toLowerCase() ?? '*'}`;
+    const classroomKey = `${input.classroomGroupId?.toLowerCase() ?? '*'}:*`;
+    const subjectKey = `*:${input.subjectId?.toLowerCase() ?? '*'}`;
     return {
       minimumAttendancePercentage:
         this.attendanceMinimums.get(exactKey) ??
@@ -131,55 +172,76 @@ export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnroll
   }
 
   async validateTeacherScope(
-    input: ValidateTeacherScopeInput,
-  ): Promise<ValidateTeacherScopeOutput> {
+    input: AttendanceTeacherScopeInput,
+  ): Promise<AttendanceTeacherScopeOutput> {
     this.validateIds(
       input.teacherId,
       input.correlationId,
       ...(input.classroomGroupId ? [input.classroomGroupId] : []),
       ...(input.subjectId ? [input.subjectId] : []),
     );
+    this.validateTeacherScopeCalls.push({ ...input });
     const matches = this.teacherScopes.filter(
       (scope) =>
         scope.teacherId.toLowerCase() === input.teacherId.toLowerCase() &&
         (!input.classroomGroupId ||
-          scope.classroomGroupId?.toLowerCase() ===
-            input.classroomGroupId.toLowerCase()) &&
+          scope.classroomGroupId?.toLowerCase() === input.classroomGroupId.toLowerCase()) &&
         (!input.subjectId ||
           scope.subjectId?.toLowerCase() === input.subjectId.toLowerCase()),
     );
     return {
       hasAccess: matches.length > 0,
       allowedClassroomGroupIds: [
-        ...new Set(
-          matches.flatMap((scope) =>
-            scope.classroomGroupId ? [scope.classroomGroupId] : [],
-          ),
-        ),
+        ...new Set(matches.flatMap((scope) => scope.classroomGroupId ? [scope.classroomGroupId] : [])),
       ],
       allowedSubjectIds: [
-        ...new Set(
-          matches.flatMap((scope) => (scope.subjectId ? [scope.subjectId] : [])),
-        ),
+        ...new Set(matches.flatMap((scope) => scope.subjectId ? [scope.subjectId] : [])),
       ],
     };
   }
 
-  async validateEnrollmentSelection(input: ValidateEnrollmentSelectionInput): Promise<ValidateEnrollmentSelectionOutput> {
-    this.validateIds(input.studentId, input.courseId, input.classroomGroupId, input.correlationId,
-      ...input.subjectIds, ...(input.existingSubjectIds ?? []), ...(input.completedSubjectIds ?? []));
-    if (input.subjectIds.length === 0 || !Number.isInteger(input.sortKey) || input.sortKey < 1) throw new Error('Invalid enrollment selection');
+  async validateEnrollmentSelection(
+    input: ValidateEnrollmentSelectionInput,
+  ): Promise<ValidateEnrollmentSelectionOutput> {
+    this.validateIds(
+      input.studentId,
+      input.courseId,
+      input.classroomGroupId,
+      input.correlationId,
+      ...input.subjectIds,
+      ...(input.existingSubjectIds ?? []),
+      ...(input.completedSubjectIds ?? []),
+    );
+    if (input.subjectIds.length === 0 || !Number.isInteger(input.sortKey) || input.sortKey < 1) {
+      throw new Error('Invalid enrollment selection');
+    }
     this.selections.push(structuredClone(input));
-    const course = this.courses.get(input.courseId);
-    const room = this.classrooms.get(input.classroomGroupId);
-    const result = { availableSeats: room ? room.maxCapacity - room.enrolledCount : 0, classroomVersion: room?.version ?? 0 };
-    if (!course) return { ...result, isValid: false, failure: 'COURSE_NOT_FOUND', reasons: ['Course not found.'] };
-    if (!room || room.courseId !== input.courseId) {
-      return { ...result, isValid: false, failure: 'CLASSROOM_GROUP_NOT_FOUND', reasons: ['Classroom group not found.'] };
+    const course = this.courses.get(input.courseId.toLowerCase());
+    const room = this.classrooms.get(input.classroomGroupId.toLowerCase());
+    const result = {
+      availableSeats: room ? room.maxCapacity - room.enrolledCount : 0,
+      classroomVersion: room?.version ?? 0,
+    };
+    if (!course) {
+      return { ...result, isValid: false, failure: 'COURSE_NOT_FOUND', reasons: ['Course not found.'] };
+    }
+    if (!room || room.courseId.toLowerCase() !== input.courseId.toLowerCase()) {
+      return {
+        ...result,
+        isValid: false,
+        failure: 'CLASSROOM_GROUP_NOT_FOUND',
+        reasons: ['Classroom group not found.'],
+      };
     }
     if (course !== 'ACTIVE' || room.status !== 'OPEN' || result.availableSeats < 1) {
-      return { ...result, isValid: false, failure: 'UNAVAILABLE', reasons: ['Course or classroom group unavailable.'] };
+      return {
+        ...result,
+        isValid: false,
+        failure: 'UNAVAILABLE',
+        reasons: ['Course or classroom group unavailable.'],
+      };
     }
+
     const subjectIds = [...(input.existingSubjectIds ?? []), ...input.subjectIds];
     const slots = new Set<string>();
     const reasons: string[] = [];
@@ -191,25 +253,42 @@ export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnroll
       }
       if (slots.has(offering.scheduleSlot)) reasons.push('Schedule conflict.');
       slots.add(offering.scheduleSlot);
-      if (input.subjectIds.includes(subjectId)
-        && offering.prerequisiteIds?.some((id) => !input.completedSubjectIds?.includes(id))) reasons.push('Prerequisite not completed.');
+      if (
+        input.subjectIds.includes(subjectId) &&
+        offering.prerequisiteIds?.some((id) => !input.completedSubjectIds?.includes(id))
+      ) {
+        reasons.push('Prerequisite not completed.');
+      }
     }
-    return { ...result, isValid: reasons.length === 0, failure: reasons.length ? 'INVALID_SUBJECTS' : null, reasons };
+    return {
+      ...result,
+      isValid: reasons.length === 0,
+      failure: reasons.length ? 'INVALID_SUBJECTS' : null,
+      reasons,
+    };
   }
 
-  async getClassroomSeatState(input: GetClassroomSeatStateInput): Promise<GetClassroomSeatStateOutput> {
+  async getClassroomSeatState(
+    input: GetClassroomSeatStateInput,
+  ): Promise<GetClassroomSeatStateOutput> {
     this.validateIds(input.classroomGroupId, input.correlationId);
     this.seatReads.push({ ...input });
-    const room = this.classrooms.get(input.classroomGroupId);
+    const room = this.classrooms.get(input.classroomGroupId.toLowerCase());
     return {
-      classroomStatus: room?.status ?? null, classroomVersion: room?.version ?? null,
+      classroomStatus: room?.status ?? null,
+      classroomVersion: room?.version ?? null,
       availableSeats: room ? room.maxCapacity - room.enrolledCount : null,
     };
   }
 
-  async reserveClassroomSeat(input: ReserveClassroomSeatInput, transaction?: TransactionContext): Promise<ReserveClassroomSeatOutput> {
+  async reserveClassroomSeat(
+    input: ReserveClassroomSeatInput,
+    transaction?: TransactionContext,
+  ): Promise<ReserveClassroomSeatOutput> {
     this.validateSeatCommand(input);
-    if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) throw new Error('Invalid expectedVersion');
+    if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) {
+      throw new Error('Invalid expectedVersion');
+    }
     this.reserves.push({ input: { ...input }, transaction });
     if (this.nextReserveFailure) {
       const error = this.nextReserveFailure;
@@ -219,7 +298,10 @@ export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnroll
     return this.updateSeat(input, 'reserve', input.allowInProgress === true);
   }
 
-  async releaseClassroomSeat(input: ReleaseClassroomSeatInput, transaction?: TransactionContext): Promise<ReserveClassroomSeatOutput> {
+  async releaseClassroomSeat(
+    input: ReleaseClassroomSeatInput,
+    transaction?: TransactionContext,
+  ): Promise<ReserveClassroomSeatOutput> {
     this.validateSeatCommand(input);
     this.releases.push({ input: { ...input }, transaction });
     if (this.nextReleaseFailure) {
@@ -230,43 +312,72 @@ export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnroll
     return this.updateSeat(input, 'release');
   }
 
-  async getTermMinimumRequirements(input: GetTermMinimumRequirementsInput): Promise<TermMinimumRequirementsOutput> {
+  async getTermMinimumRequirements(
+    input: GetTermMinimumRequirementsInput,
+  ): Promise<TermMinimumRequirementsOutput> {
     this.validateIds(input.courseId, input.classroomGroupId, input.correlationId);
-    if (!Number.isInteger(input.sortKey) || input.sortKey < 1) throw new Error('Invalid sortKey');
+    if (!Number.isInteger(input.sortKey) || input.sortKey < 1) {
+      throw new Error('Invalid sortKey');
+    }
     this.minimumReads.push({ ...input });
-    if (this.classrooms.get(input.classroomGroupId)?.courseId !== input.courseId) {
+    if (
+      this.classrooms.get(input.classroomGroupId.toLowerCase())?.courseId.toLowerCase() !==
+      input.courseId.toLowerCase()
+    ) {
       throw catalogError('ACADEMIC_CATALOG_CLASSROOM_NOT_FOUND');
     }
-    return structuredClone(this.minimums.get(`${input.classroomGroupId}:${input.sortKey}`)
-      ?? { minSubjects: null, minCredits: null, creditsBySubjectId: null });
+    return structuredClone(
+      this.minimums.get(`${input.classroomGroupId.toLowerCase()}:${input.sortKey}`) ??
+        { minSubjects: null, minCredits: null, creditsBySubjectId: null },
+    );
   }
 
   private validateIds(...ids: string[]): void {
     if (!ids.every(isUuid)) throw new Error('Expected UUID identifiers');
   }
 
-  private validateSeatCommand(input: ReleaseClassroomSeatInput): void {
-    this.validateIds(input.classroomGroupId, input.enrollmentId, input.correlationId, input.idempotencyKey);
-    if (input.expectedVersion !== undefined && (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1)) {
+  private validateSeatCommand(
+    input: ReserveClassroomSeatInput | ReleaseClassroomSeatInput,
+  ): void {
+    this.validateIds(
+      input.classroomGroupId,
+      input.enrollmentId,
+      input.correlationId,
+      input.idempotencyKey,
+    );
+    if (
+      input.expectedVersion !== undefined &&
+      (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1)
+    ) {
       throw new Error('Invalid expectedVersion');
     }
   }
 
-  private updateSeat(input: ReleaseClassroomSeatInput, type: 'reserve' | 'release', allowInProgress = false): ReserveClassroomSeatOutput {
+  private updateSeat(
+    input: ReserveClassroomSeatInput | ReleaseClassroomSeatInput,
+    type: 'reserve' | 'release',
+    allowInProgress = false,
+  ): ReserveClassroomSeatOutput {
     const target = `${input.classroomGroupId}:${input.enrollmentId}`;
     const previous = this.commands.get(input.idempotencyKey);
     if (previous) {
-      if (previous.type !== type || previous.target !== target) throw catalogError('ACADEMIC_CATALOG_IDEMPOTENCY_KEY_CONFLICT');
+      if (previous.type !== type || previous.target !== target) {
+        throw catalogError('ACADEMIC_CATALOG_IDEMPOTENCY_KEY_CONFLICT');
+      }
       return { ...previous.result };
     }
-    const room = this.classrooms.get(input.classroomGroupId);
+    const room = this.classrooms.get(input.classroomGroupId.toLowerCase());
     if (!room) throw catalogError('ACADEMIC_CATALOG_CLASSROOM_NOT_FOUND');
     if (input.expectedVersion !== undefined && input.expectedVersion !== room.version) {
       throw catalogError('ACADEMIC_CATALOG_OPTIMISTIC_LOCK_CONFLICT');
     }
     if (type === 'reserve') {
       const open = room.status === 'OPEN' || (allowInProgress && room.status === 'IN_PROGRESS');
-      if (!open || this.courses.get(room.courseId) !== 'ACTIVE' || room.enrolledCount >= room.maxCapacity) {
+      if (
+        !open ||
+        this.courses.get(room.courseId.toLowerCase()) !== 'ACTIVE' ||
+        room.enrolledCount >= room.maxCapacity
+      ) {
         throw catalogError('ACADEMIC_CATALOG_COURSE_OR_CLASSROOM_INVALID');
       }
       room.enrolledCount++;
@@ -276,9 +387,143 @@ export class StubAcademicCatalogFacade implements AcademicCatalogClassroomEnroll
       throw catalogError('ACADEMIC_CATALOG_COURSE_OR_CLASSROOM_INVALID');
     }
     room.version++;
-    const result = { classroomGroupId: room.classroomGroupId, enrolledCount: room.enrolledCount,
-      availableSeats: room.maxCapacity - room.enrolledCount, classroomVersion: room.version };
+    const result = {
+      classroomGroupId: room.classroomGroupId,
+      enrolledCount: room.enrolledCount,
+      availableSeats: room.maxCapacity - room.enrolledCount,
+      classroomVersion: room.version,
+    };
     this.commands.set(input.idempotencyKey, { type, target, result });
     return { ...result };
+  }
+}
+
+export interface ValidateClassroomAndSubjectForLessonInput {
+  classroomGroupId: string;
+  subjectId: string;
+  teacherId: string;
+  correlationId: string;
+}
+
+export interface ValidateClassroomAndSubjectForLessonOutput {
+  isValid: boolean;
+  classroomStatus?: string;
+  isTeacherAssigned?: boolean;
+  reasons?: string[];
+}
+
+export interface LessonTeacherScopeInput {
+  teacherId: string;
+  classroomGroupId?: string | null;
+  subjectId?: string | null;
+  correlationId: string;
+  classroomGroupIds?: string[];
+  subjectIds?: string[];
+}
+
+export interface LessonTeacherScopeOutput {
+  isValid: boolean;
+  allowedClassroomGroupIds?: string[];
+  allowedSubjectIds?: string[];
+}
+
+export class AcademicCatalogLessonConsumerFacade {
+  private readonly lessonOfferings = new Map<
+    string,
+    {
+      classroomStatus: string;
+      assignedTeacherId: string | null;
+      isValid?: boolean;
+      reasons?: string[];
+    }
+  >();
+  private readonly teacherScopes: TeacherScopeFixture[] = [];
+
+  readonly validateTeacherScopeCalls: LessonTeacherScopeInput[] = [];
+
+  setClassroomValidation(params: {
+    isValid?: boolean;
+    classroomStatus: string;
+    isTeacherAssigned?: boolean;
+    reasons?: string[];
+    classroomGroupId?: string;
+    subjectId?: string;
+    assignedTeacherId?: string | null;
+  }): void {
+    const key = `${params.classroomGroupId ?? '*'}:${params.subjectId ?? '*'}`;
+    this.lessonOfferings.set(key, {
+      classroomStatus: params.classroomStatus,
+      assignedTeacherId:
+        params.assignedTeacherId !== undefined
+          ? params.assignedTeacherId
+          : params.isTeacherAssigned === false
+            ? null
+            : 'assigned-teacher',
+      ...(params.isValid !== undefined && { isValid: params.isValid }),
+      ...(params.reasons !== undefined && { reasons: [...params.reasons] }),
+    });
+  }
+
+  seedTeacherScope(scope: TeacherScopeFixture): this {
+    this.teacherScopes.push({ ...scope });
+    return this;
+  }
+
+  async validateClassroomAndSubjectForLesson(
+    input: ValidateClassroomAndSubjectForLessonInput,
+  ): Promise<ValidateClassroomAndSubjectForLessonOutput> {
+    const entry =
+      this.lessonOfferings.get(`${input.classroomGroupId}:${input.subjectId}`) ??
+      this.lessonOfferings.get('*:*');
+    if (!entry) {
+      return {
+        isValid: true,
+        classroomStatus: 'OPEN',
+        isTeacherAssigned: true,
+        reasons: [],
+      };
+    }
+    const teacherMatches =
+      entry.assignedTeacherId === null || entry.assignedTeacherId === 'assigned-teacher'
+        ? entry.assignedTeacherId !== null
+        : entry.assignedTeacherId === input.teacherId;
+    const isValid =
+      entry.isValid ??
+      (entry.classroomStatus !== 'CLOSED' &&
+        entry.classroomStatus !== 'CANCELED' &&
+        teacherMatches);
+    return {
+      isValid,
+      classroomStatus: entry.classroomStatus,
+      isTeacherAssigned: teacherMatches,
+      reasons: entry.reasons ? [...entry.reasons] : [],
+    };
+  }
+
+  async validateTeacherScope(
+    input: LessonTeacherScopeInput,
+  ): Promise<LessonTeacherScopeOutput> {
+    this.validateTeacherScopeCalls.push({
+      ...input,
+      ...(input.classroomGroupIds && { classroomGroupIds: [...input.classroomGroupIds] }),
+      ...(input.subjectIds && { subjectIds: [...input.subjectIds] }),
+    });
+    const matches = this.teacherScopes.filter(
+      (scope) =>
+        scope.teacherId.toLowerCase() === input.teacherId.toLowerCase() &&
+        (!input.classroomGroupId ||
+          scope.classroomGroupId?.toLowerCase() === input.classroomGroupId.toLowerCase()) &&
+        (!input.subjectId ||
+          scope.subjectId?.toLowerCase() === input.subjectId.toLowerCase()),
+    );
+    return {
+      isValid: matches.length > 0 || this.teacherScopes.length === 0,
+      allowedClassroomGroupIds: [
+        ...new Set(matches.flatMap((scope) => scope.classroomGroupId ? [scope.classroomGroupId] : [])),
+      ],
+      allowedSubjectIds: [
+        ...new Set(matches.flatMap((scope) => scope.subjectId ? [scope.subjectId] : [])),
+      ],
+    };
   }
 }

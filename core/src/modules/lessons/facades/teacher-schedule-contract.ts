@@ -1,8 +1,6 @@
 /**
- * Subconjunto da `LessonsFacade` (spec 01 §4.2) consumido pelo IAM: apenas `hasScheduledLessonsForTeacher`,
- * usado no `InactivateUserService` (§4.5.9) para não deixar professor com aulas futuras sem acesso.
- * Quando o BC Lessons existir, a Facade real satisfaz este contrato estruturalmente (ADR-023);
- * até lá a composição (`server.ts`) usa um stub que responde como a Facade responderia.
+ * Subconjunto da `LessonsFacade` (spec 01 §4.2.15 e §7.2.1) consumido pelo IAM e People Management:
+ * `hasScheduledLessonsForTeacher`, usado no `InactivateUserService` (ADR-033) e `InactivateMemberService`.
  */
 export interface HasScheduledLessonsForTeacherInput {
   /** `memberId` do professor (Lessons referencia o membro, não a conta). */
@@ -18,5 +16,7 @@ export interface HasScheduledLessonsForTeacherOutput {
 }
 
 export interface LessonsTeacherScheduleLookup {
-  hasScheduledLessonsForTeacher(input: HasScheduledLessonsForTeacherInput): Promise<HasScheduledLessonsForTeacherOutput>;
+  hasScheduledLessonsForTeacher(
+    input: HasScheduledLessonsForTeacherInput,
+  ): Promise<HasScheduledLessonsForTeacherOutput>;
 }

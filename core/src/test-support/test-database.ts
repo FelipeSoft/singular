@@ -6,10 +6,13 @@ import * as academicCatalogSchema from '../modules/academic-catalog/models/repos
 import * as attendanceTrackingSchema from '../modules/attendance-tracking/models/repositories/schema';
 import * as enrollmentsSchema from '../modules/enrollments/models/repositories/schema';
 import * as iamSchema from '../modules/identity-access-management/models/repositories/schema';
+import * as lessonsSchema from '../modules/lessons/models/repositories/schema';
+
 import * as peopleManagementSchema from '../modules/people-management/models/repositories/schema';
 
 export const schema = {
   ...iamSchema,
+  ...lessonsSchema,
   ...peopleManagementSchema,
   ...enrollmentsSchema,
   ...attendanceTrackingSchema,

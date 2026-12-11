@@ -14,30 +14,41 @@ import {
   registerEnrollmentsRoutes,
   type EnrollmentsControllerDeps,
 } from './modules/enrollments/controllers/enrollments.controller';
-import { registerIamRoutes, type IamControllerDeps } from './modules/identity-access-management/controllers/iam.controller';
+import {
+  registerIamRoutes,
+  type IamControllerDeps,
+} from './modules/identity-access-management/controllers/iam.controller';
+import {
+  registerLessonsRoutes,
+  type LessonsControllerDeps,
+} from './modules/lessons/controllers/lessons.controller';
 import {
   registerPeopleManagementRoutes,
   type PeopleManagementControllerDeps,
 } from './modules/people-management/controllers/people-management.controller';
-import { resolveCorrelationId, runWithCorrelationId, CORRELATION_HEADER } from './shared/correlation';
+import { CORRELATION_HEADER, resolveCorrelationId, runWithCorrelationId } from './shared/correlation';
 import { installProblemHandlers } from './shared/http/error-handler';
 
 export interface AppOptions {
-  logger: Logger;
-  iam: IamControllerDeps;
-  people: PeopleManagementControllerDeps;
-  attendanceTracking: AttendanceTrackingControllerDeps;
+  logger?: Logger;
+  iam?: IamControllerDeps;
+  people?: PeopleManagementControllerDeps;
+  attendanceTracking?: AttendanceTrackingControllerDeps;
+  lessons?: LessonsControllerDeps;
   academicCatalog?: AcademicCatalogControllerDeps;
   enrollments?: EnrollmentsControllerDeps;
   corsOrigins?: string[];
-  /** Verifica dependências críticas para `GET /health` (ex.: `SELECT 1`). Rejeita se indisponível. */
   healthCheck?: () => Promise<void>;
+  testActorHeaders?: boolean;
 }
 
-/** Monta a aplicação Fastify (sem `listen`), para uso por `server.ts` e pelos testes HTTP (`app.inject`). */
+export type AppDependencies = AppOptions;
+
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
-    loggerInstance: options.logger as FastifyBaseLogger,
+    ...(options.logger
+      ? { loggerInstance: options.logger as FastifyBaseLogger }
+      : { logger: false }),
     genReqId: (request) =>
       resolveCorrelationId(request.headers[CORRELATION_HEADER]),
     bodyLimit: 64 * 1024,
@@ -51,13 +62,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     },
   });
 
-  app.addHook("onRequest", (request, reply, done) => {
+  app.addHook('onRequest', (request, reply, done) => {
     reply.header(CORRELATION_HEADER, request.id);
     runWithCorrelationId(request.id, done);
   });
 
-  // Log de depuração do que chegou. Só aparece em LOG_LEVEL=debug; a redaction do Pino mascara segredos (LGPD).
-  app.addHook("preHandler", async (request) => {
+  app.addHook('preHandler', async (request) => {
     request.log.debug(
       {
         incoming: {
@@ -67,9 +77,28 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         },
         body: request.body,
       },
-      "request received",
+      'request received',
     );
   });
+
+  if (options.testActorHeaders) {
+    app.addHook('onRequest', async (request) => {
+      const header = (name: string): string | undefined => {
+        const value = request.headers[name];
+        return Array.isArray(value) ? value[0] : value;
+      };
+      const userId = header('x-actor-user-id');
+      const role = header('x-actor-role');
+      if (userId && role) {
+        request.auth = {
+          userId,
+          role,
+          memberId: header('x-actor-member-id') ?? null,
+          expiresAt: new Date(Date.now() + 60_000),
+        };
+      }
+    });
+  }
 
   await app.register(cookie);
   await app.register(cors, {
@@ -78,21 +107,24 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         ? options.corsOrigins
         : false,
     credentials: true,
-    methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "X-Idempotency-Key", "X-Correlation-Id"],
-    exposedHeaders: ["X-Correlation-Id"],
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'X-Idempotency-Key', 'X-Correlation-Id'],
+    exposedHeaders: ['X-Correlation-Id'],
   });
 
   installProblemHandlers(app);
 
-  app.get("/health", async (_request, reply) => {
+  app.get('/health', async (_request, reply) => {
     if (options.healthCheck) await options.healthCheck();
-    return reply.status(200).send({ status: "ok" });
+    return reply.status(200).send({ status: 'ok' });
   });
 
-  registerIamRoutes(app, options.iam);
-  registerPeopleManagementRoutes(app, options.people);
-  await app.register(createAttendanceTrackingController(options.attendanceTracking));
+  if (options.iam) registerIamRoutes(app, options.iam);
+  if (options.people) registerPeopleManagementRoutes(app, options.people);
+  if (options.attendanceTracking) {
+    await app.register(createAttendanceTrackingController(options.attendanceTracking));
+  }
+  if (options.lessons) registerLessonsRoutes(app, options.lessons);
   if (options.academicCatalog) {
     registerAcademicCatalogRoutes(app, options.academicCatalog);
   }
