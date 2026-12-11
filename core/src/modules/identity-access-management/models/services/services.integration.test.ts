@@ -51,6 +51,10 @@ beforeEach(async () => {
   await database.pool.query('TRUNCATE iam_audit_events, users');
 });
 
+const seedMember = (member: Parameters<StubPeopleManagementFacade['seedMember']>[0]) => {
+  people.seedMember(member);
+};
+
 const actor: { actorUserId: string; actorRole: UserRole } = { actorUserId: randomUUID(), actorRole: UserRole.COORDINATOR };
 const ctx = () => ({ idempotencyKey: randomUUID(), correlationId: randomUUID() });
 
@@ -136,7 +140,7 @@ describe('CreateUserService', () => {
 describe('AuthenticateUserService', () => {
   it('login válido emite JWT e inclui memberId quando há vínculo', async () => {
     const user = await seed('login@sanquim.edu.br');
-    people.seedMember({ memberId: randomUUID(), userId: user.userId, fullName: 'Prof. Teste', status: 'ACTIVE', role: 'TEACHER' });
+    seedMember({ memberId: randomUUID(), userId: user.userId, fullName: 'Prof. Teste', status: 'ACTIVE', role: 'TEACHER' });
     const out = await authenticate.execute({ email: 'LOGIN@sanquim.edu.br', plainPassword: VALID_PASSWORD, correlationId: randomUUID() });
     expect(out).toMatchObject({ userId: user.userId, role: 'TEACHER', email: 'login@sanquim.edu.br', expiresInSeconds: 28800 });
     expect(out.memberId).not.toBeNull();
@@ -318,7 +322,7 @@ describe('InactivateUserService / ActivateUserService', () => {
   it('IT-FAC-05 (IAM): professor com aulas SCHEDULED futuras → 422 IAM_USER_BLOCKING_FUTURE_LESSONS, sem auditoria', async () => {
     const u = await seed('aulas@sanquim.edu.br');
     const memberId = randomUUID();
-    people.seedMember({ memberId, userId: u.userId, fullName: 'Prof. Aulas', status: 'ACTIVE', role: 'TEACHER' });
+    seedMember({ memberId, userId: u.userId, fullName: 'Prof. Aulas', status: 'ACTIVE', role: 'TEACHER' });
     lessons.seedScheduledLessons(memberId, [randomUUID(), randomUUID()]);
     const before = await auditCount();
     const input = { targetUserId: u.userId, ...actor, ...ctx() };
@@ -331,7 +335,7 @@ describe('InactivateUserService / ActivateUserService', () => {
   it('professor sem aulas futuras, ou sem membro vinculado, é inativado; outros perfis não consultam Lessons', async () => {
     const linked = await seed('livre@sanquim.edu.br');
     const memberId = randomUUID();
-    people.seedMember({ memberId, userId: linked.userId, fullName: 'Prof. Livre', status: 'ACTIVE', role: 'TEACHER' });
+    seedMember({ memberId, userId: linked.userId, fullName: 'Prof. Livre', status: 'ACTIVE', role: 'TEACHER' });
     await expect(inactivate.execute({ targetUserId: linked.userId, ...actor, ...ctx() })).resolves.toMatchObject({ status: 'INACTIVE' });
     expect(lessons.calls.at(-1)?.memberId).toBe(memberId);
 
@@ -345,7 +349,7 @@ describe('InactivateUserService / ActivateUserService', () => {
 
   it('falha da Facade de Lessons propaga e não inativa a conta', async () => {
     const u = await seed('falha@sanquim.edu.br');
-    people.seedMember({ memberId: randomUUID(), userId: u.userId, fullName: 'Prof. Falha', status: 'ACTIVE', role: 'TEACHER' });
+    seedMember({ memberId: randomUUID(), userId: u.userId, fullName: 'Prof. Falha', status: 'ACTIVE', role: 'TEACHER' });
     lessons.failNextCallWith(new Error('lessons unavailable'));
     await expect(inactivate.execute({ targetUserId: u.userId, ...actor, ...ctx() })).rejects.toThrow('lessons unavailable');
     expect((await repository.findById(u.userId))?.status).toBe(UserStatus.ACTIVE);

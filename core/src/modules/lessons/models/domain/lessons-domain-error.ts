@@ -3,6 +3,8 @@ export class LessonsDomainError extends Error {
   readonly code: string;
   readonly title: string;
   readonly statusCode: number;
+  readonly details: string;
+  readonly validation: [];
 
   private constructor(params: {
     code: string;
@@ -15,6 +17,8 @@ export class LessonsDomainError extends Error {
     this.code = params.code;
     this.title = params.title;
     this.statusCode = params.statusCode;
+    this.details = params.details;
+    this.validation = [];
   }
 
   static notFound(lessonId: string): LessonsDomainError {

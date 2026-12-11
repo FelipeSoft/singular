@@ -11,7 +11,7 @@ export type MemberAffiliationType = 'STUDENT' | 'TEACHER' | 'COORDINATOR' | 'ADM
 
 export interface MemberSummary {
   memberId: string;
-  userId: string;
+  userId: string | null;
   /** Nome exibido no cabeçalho do frontend (`GET /api/v1/auth/me`). */
   fullName: string;
   status: MemberStatus;

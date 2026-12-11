@@ -1,3 +1,4 @@
+import { v7 as uuidv7 } from 'uuid';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { StubPeopleManagementFacade } from './stub-people-management-facade';
@@ -5,6 +6,39 @@ import { StubPeopleManagementFacade } from './stub-people-management-facade';
 const correlationId = randomUUID();
 const userId = randomUUID();
 const member = { memberId: randomUUID(), userId, fullName: 'Prof. Teste', status: 'ACTIVE', role: 'TEACHER' } as const;
+
+it('IT-FAC-27 limita o lote, omite IDs desconhecidos e formata apenas os campos de contato', async () => {
+  const people = new StubPeopleManagementFacade();
+  const ids = Array.from({ length: 100 }, () => uuidv7());
+  const formats = [
+    ['999998888', '+55 (19) 9 9999-8888'],
+    ['99998888', '+55 (19) 9999-8888'],
+    ['1234567', '+55 (19) 1234567'],
+  ] as const;
+  for (const [index, [phoneNumber]] of formats.entries()) {
+    const memberId = ids[index]!;
+    people.seedMember({
+      memberId,
+      userId: null,
+      role: 'STUDENT',
+      status: 'ACTIVE',
+      fullName: 'Aluno',
+      email: 'student@example.test',
+      phoneCountryCode: '55',
+      phoneAreaCode: '19',
+      phoneNumber,
+    } as Parameters<StubPeopleManagementFacade['seedMember']>[0]);
+  }
+  await expect(people.getMemberContacts({ memberIds: [], correlationId })).rejects.toThrow();
+  await expect(people.getMemberContacts({ memberIds: [...ids, uuidv7()] as never, correlationId })).rejects.toThrow();
+  await expect(people.getMemberContacts({ memberIds: [ids[0]!] as never, correlationId })).resolves.toEqual({
+    contacts: [{ memberId: ids[0], fullName: 'Aluno', email: 'student@example.test', phone: formats[0][1] }],
+  });
+  const { contacts } = await people.getMemberContacts({ memberIds: ids as never, correlationId });
+  expect(contacts).toEqual(formats.map(([, phone], index) => ({ memberId: ids[index], phone, fullName: 'Aluno', email: 'student@example.test' })));
+  contacts[0]!.phone = 'mutated';
+  expect((await people.getMemberContacts({ memberIds: [ids[0]!], correlationId })).contacts[0]?.phone as string).toEqual(formats[0][1]);
+});
 
 describe('StubPeopleManagementFacade (stub ESTRITO de findMemberByUserId — TODO(step5): trocar pela Facade real)', () => {
   it('devolve o membro semeado para o userId e null para quem não tem vínculo (sem aceitar tudo)', async () => {

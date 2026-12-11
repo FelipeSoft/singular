@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { getRequestContext } from '../../../shared/http/request-context';
 import { parsePagination } from '../../../shared/http/pagination';
 import { HttpProblemError } from '../../../shared/http/problem';
+import type { LessonsQueryFacade } from '../facades/lessons-query-facade';
 import type {
   AttachLessonMaterialUseCase,
   CancelLessonUseCase,
@@ -13,7 +14,6 @@ import type {
   ScheduleLessonUseCase,
   UpdateLessonUseCase,
 } from '../models/services';
-import type { LessonRepository } from '../models/repositories/lesson-repository';
 import {
   toLessonDetailsResponse,
   toLessonListResponse,
@@ -42,7 +42,7 @@ export interface LessonsControllerDeps {
   removeLesson: RemoveLessonUseCase;
   getLessonDetails: GetLessonDetailsUseCase;
   listTaughtLessonsHistory: ListTaughtLessonsHistoryUseCase;
-  lessonRepository: LessonRepository;
+  lessonsQueryFacade: Pick<LessonsQueryFacade, 'findLessonById'>;
 }
 
 function readIdempotencyKey(request: FastifyRequest): string {
@@ -95,14 +95,14 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
       ...(body.room !== undefined && { room: body.room }),
     });
 
-    const created = await deps.lessonRepository.findById(result.lessonId);
+    const created = await deps.lessonsQueryFacade.findLessonById(result.lessonId);
     if (!created) {
       return reply.status(201).send({
         lessonId: result.lessonId,
         status: result.status,
       });
     }
-    return reply.status(201).send(toLessonResponse(created.toSnapshot()));
+    return reply.status(201).send(toLessonResponse(created));
   });
 
   // PATCH /lessons/:lessonId
@@ -139,11 +139,11 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
         ...(body.room !== undefined && { room: body.room }),
       });
 
-      const updated = await deps.lessonRepository.findById(params.lessonId);
+      const updated = await deps.lessonsQueryFacade.findLessonById(params.lessonId);
       if (!updated) {
         return reply.status(200).send({ lessonId: params.lessonId });
       }
-      return reply.status(200).send(toLessonResponse(updated.toSnapshot()));
+      return reply.status(200).send(toLessonResponse(updated));
     },
   );
 
@@ -215,7 +215,7 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
         correlationId: ctx.correlationId,
       });
 
-      const taught = await deps.lessonRepository.findById(params.lessonId);
+      const taught = await deps.lessonsQueryFacade.findLessonById(params.lessonId);
       if (!taught) {
         return reply.status(200).send({
           lessonId: result.lessonId,
@@ -224,7 +224,7 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
         });
       }
       return reply.status(200).send({
-        ...toLessonResponse(taught.toSnapshot()),
+        ...toLessonResponse(taught),
         attendanceSheetCount: result.attendanceSheetCount,
       });
     },
@@ -251,7 +251,7 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
         correlationId: ctx.correlationId,
       });
 
-      const canceled = await deps.lessonRepository.findById(params.lessonId);
+      const canceled = await deps.lessonsQueryFacade.findLessonById(params.lessonId);
       if (!canceled) {
         return reply.status(200).send({
           lessonId: result.lessonId,
@@ -260,7 +260,7 @@ export function registerLessonsRoutes(app: FastifyInstance, deps: LessonsControl
         });
       }
       return reply.status(200).send({
-        ...toLessonResponse(canceled.toSnapshot()),
+        ...toLessonResponse(canceled),
         reason: result.reason,
       });
     },

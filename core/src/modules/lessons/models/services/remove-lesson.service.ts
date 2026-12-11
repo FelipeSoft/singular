@@ -1,6 +1,6 @@
 import type { TransactionContext } from '../../../../shared/transaction-context';
 import { HttpProblemError } from '../../../../shared/http/problem';
-import type { UserRole } from '../../../identity-access-management/models/domain/user-role';
+import type { UserRole } from '../../../../shared/http/user-role';
 import { LessonsDomainError } from '../domain/lessons-domain-error';
 import type { LessonRepository } from '../repositories/lesson-repository';
 

@@ -29,6 +29,11 @@ export interface FindLessonScheduleConflictsOutput {
 export class LessonsQueryFacade {
   constructor(private readonly lessonRepository: LessonRepository) {}
 
+  async findLessonById(lessonId: string): Promise<LessonProps | null> {
+    const lesson = await this.lessonRepository.findById(lessonId);
+    return lesson ? lesson.toSnapshot() : null;
+  }
+
   async findLessonByIdempotencyKey(
     input: FindLessonByIdempotencyKeyInput,
   ): Promise<LessonProps | null> {

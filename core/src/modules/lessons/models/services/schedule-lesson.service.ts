@@ -6,7 +6,7 @@ import type {
   PeopleManagementTeacherValidationFacade,
 } from '../../../../test-support/stub-lessons-people-management-facade';
 import { HttpProblemError } from '../../../../shared/http/problem';
-import type { UserRole } from '../../../identity-access-management/models/domain/user-role';
+import type { UserRole } from '../../../../shared/http/user-role';
 import type { LessonsQueryFacade } from '../../facades/lessons-query-facade';
 import { Lesson, type LessonStatus } from '../domain/lesson';
 import { LessonsDomainError } from '../domain/lessons-domain-error';

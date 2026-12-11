@@ -14,8 +14,8 @@ const FILE_2 = '99999999-9999-4999-8999-999999999992';
 describe('Lessons HTTP integration (IT-LES-01 & flows)', () => {
   let harness: HttpTestHarness;
 
-  beforeEach(() => {
-    harness = createHttpTestHarness();
+  beforeEach(async () => {
+    harness = await createHttpTestHarness();
     harness.deps.peopleManagementFacade.seedTeacher({
       memberId: TEACHER_ID,
       userId: ACTOR_USER_ID,

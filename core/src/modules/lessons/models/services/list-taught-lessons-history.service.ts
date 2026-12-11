@@ -5,7 +5,7 @@ import type {
   EnrollmentsLessonConsumerFacade,
 } from '../../../../test-support/stub-enrollments-facade';
 import { HttpProblemError } from '../../../../shared/http/problem';
-import type { UserRole } from '../../../identity-access-management/models/domain/user-role';
+import type { UserRole } from '../../../../shared/http/user-role';
 import type { LessonProps } from '../domain/lesson';
 import type { LessonRepository } from '../repositories/lesson-repository';
 
