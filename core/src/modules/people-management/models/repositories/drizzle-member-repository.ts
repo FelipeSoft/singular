@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, inArray, or, type SQL } from 'drizzle-orm';
+import { and, arrayContains, asc, count, desc, eq, ilike, inArray, or, type SQL } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid';
 import { unwrapTransactionContext, type DrizzleDatabase } from '../../../../shared/drizzle-transaction';
 import type { TransactionContext } from '../../../../shared/transaction-context';
@@ -15,16 +15,17 @@ import type {
   MemberRepository,
 } from './member-repository';
 import { findPgUniqueViolation } from './pg-errors';
-import { memberAuditEvents, members, PEOPLE_CONSTRAINTS, type MemberRow } from './schema';
+import { memberAccounts, memberAuditEvents, members, PEOPLE_CONSTRAINTS, type MemberRow } from './schema';
+import type { MemberAccount } from '../domain/member-props';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const escapeLike = (term: string): string => term.replace(/[\\%_]/g, (char) => `\\${char}`);
 
-function toProps(row: MemberRow): MemberProps {
+function toProps(row: MemberRow, accounts: MemberAccount[]): MemberProps {
   return {
     memberId: row.memberId,
-    userId: row.userId,
+    accounts,
     fullName: row.fullName,
     cpf: row.cpf,
     cnpj: row.cnpj,
@@ -41,7 +42,7 @@ function toProps(row: MemberRow): MemberProps {
     addressZipCode: row.addressZipCode,
     addressCountry: row.addressCountry,
     status: row.status,
-    memberAffiliationType: row.memberAffiliationType,
+    memberAffiliationTypes: [...row.memberAffiliationTypes],
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -60,30 +61,33 @@ export class DrizzleORMMemberRepository implements MemberRepository {
   async findById(memberId: string): Promise<Member | null> {
     if (!UUID_PATTERN.test(memberId)) return null;
     const [row] = await this.db.select().from(members).where(eq(members.memberId, memberId)).limit(1);
-    return row ? Member.with(toProps(row)) : null;
+    return this.hydrateOne(row);
   }
 
   async findByIdempotencyKey(idempotencyKey: string): Promise<Member | null> {
     if (!UUID_PATTERN.test(idempotencyKey)) return null;
     const [row] = await this.db.select().from(members).where(eq(members.idempotencyKey, idempotencyKey)).limit(1);
-    return row ? Member.with(toProps(row)) : null;
+    return this.hydrateOne(row);
   }
 
   async findByCpf(cpf: string): Promise<Member | null> {
     const normalized = normalizeCpf(cpf);
     const [row] = await this.db.select().from(members).where(eq(members.cpf, normalized)).limit(1);
-    return row ? Member.with(toProps(row)) : null;
+    return this.hydrateOne(row);
   }
 
   async findByEmail(email: string): Promise<Member | null> {
     const [row] = await this.db.select().from(members).where(eq(members.email, normalizeEmail(email))).limit(1);
-    return row ? Member.with(toProps(row)) : null;
+    return this.hydrateOne(row);
   }
 
   async findByUserId(userId: string): Promise<Member | null> {
     if (!UUID_PATTERN.test(userId)) return null;
-    const [row] = await this.db.select().from(members).where(eq(members.userId, userId)).limit(1);
-    return row ? Member.with(toProps(row)) : null;
+    const [link] = await this.db.select({ memberId: memberAccounts.memberId }).from(memberAccounts)
+      .where(eq(memberAccounts.userId, userId)).limit(1);
+    if (!link) return null;
+    const [row] = await this.db.select().from(members).where(eq(members.memberId, link.memberId)).limit(1);
+    return this.hydrateOne(row);
   }
 
   async findLinkedUserIds(userIds: string[]): Promise<string[]> {
@@ -91,10 +95,10 @@ export class DrizzleORMMemberRepository implements MemberRepository {
     const valid = [...new Set(userIds)].filter((id) => UUID_PATTERN.test(id));
     if (valid.length !== userIds.length) throw new Error('userIds must contain valid unique UUIDs');
     const rows = await this.db
-      .select({ userId: members.userId })
-      .from(members)
-      .where(inArray(members.userId, valid));
-    return rows.flatMap((row) => row.userId ? [row.userId] : []);
+      .select({ userId: memberAccounts.userId })
+      .from(memberAccounts)
+      .where(inArray(memberAccounts.userId, valid));
+    return rows.map((row) => row.userId);
   }
 
   async findManyByIds(memberIds: string[]): Promise<Member[]> {
@@ -103,12 +107,13 @@ export class DrizzleORMMemberRepository implements MemberRepository {
     if (valid.length !== memberIds.length) throw new Error('memberIds must contain valid UUIDs');
     if (valid.length === 0) return [];
     const rows = await this.db.select().from(members).where(inArray(members.memberId, valid));
-    return rows.map((row) => Member.with(toProps(row)));
+    const accounts = await this.loadAccounts(rows.map((row) => row.memberId));
+    return rows.map((row) => Member.with(toProps(row, accounts.get(row.memberId) ?? [])));
   }
 
   async findPage(criteria: MemberPageCriteria): Promise<MemberPage> {
     const filters: SQL[] = [];
-    if (criteria.memberAffiliationType) filters.push(eq(members.memberAffiliationType, criteria.memberAffiliationType));
+    if (criteria.memberAffiliationType) filters.push(arrayContains(members.memberAffiliationTypes, [criteria.memberAffiliationType]));
     if (criteria.status) filters.push(eq(members.status, criteria.status));
     if (criteria.memberIds && criteria.memberIds.length > 0) filters.push(inArray(members.memberId, criteria.memberIds));
     if (criteria.search) {
@@ -124,7 +129,6 @@ export class DrizzleORMMemberRepository implements MemberRepository {
     const [rows, [totals]] = await Promise.all([
       this.db.select({
         memberId: members.memberId,
-        userId: members.userId,
         fullName: members.fullName,
         cpf: members.cpf,
         cnpj: members.cnpj,
@@ -134,7 +138,7 @@ export class DrizzleORMMemberRepository implements MemberRepository {
         email: members.email,
         addressCity: members.addressCity,
         addressState: members.addressState,
-        memberAffiliationType: members.memberAffiliationType,
+        memberAffiliationTypes: members.memberAffiliationTypes,
         status: members.status,
         createdAt: members.createdAt,
         updatedAt: members.updatedAt,
@@ -144,7 +148,11 @@ export class DrizzleORMMemberRepository implements MemberRepository {
         .offset((criteria.page - 1) * criteria.limit),
       this.db.select({ total: count() }).from(members).where(where),
     ]);
-    return { items: rows, total: totals?.total ?? 0 };
+    const accounts = await this.loadAccounts(rows.map((row) => row.memberId));
+    return {
+      items: rows.map((row) => ({ ...row, accounts: accounts.get(row.memberId) ?? [] })),
+      total: totals?.total ?? 0,
+    };
   }
 
   async create(member: Member, idempotencyKey: string, auditMetadata: MemberAuditMetadata): Promise<Member> {
@@ -152,7 +160,11 @@ export class DrizzleORMMemberRepository implements MemberRepository {
     const snapshot = member.toSnapshot();
     try {
       await this.db.transaction(async (tx) => {
-        await tx.insert(members).values({ ...snapshot, idempotencyKey });
+        const { accounts, ...row } = snapshot;
+        await tx.insert(members).values({ ...row, idempotencyKey });
+        if (accounts.length > 0) {
+          await tx.insert(memberAccounts).values(accounts.map((account) => ({ memberId: snapshot.memberId, ...account })));
+        }
         await tx.insert(memberAuditEvents).values(this.auditRow(snapshot.memberId, auditMetadata));
       });
       return member;
@@ -162,12 +174,12 @@ export class DrizzleORMMemberRepository implements MemberRepository {
       if (violation.constraint === PEOPLE_CONSTRAINTS.membersIdempotencyKey ||
           violation.constraint === PEOPLE_CONSTRAINTS.membersCpf ||
           violation.constraint === PEOPLE_CONSTRAINTS.membersEmail ||
-          violation.constraint === PEOPLE_CONSTRAINTS.membersUserId) {
+          violation.constraint === PEOPLE_CONSTRAINTS.accountsUserId) {
         const original = await this.findByIdempotencyKey(idempotencyKey);
         if (original) return original;
         if (violation.constraint === PEOPLE_CONSTRAINTS.membersCpf ||
             violation.constraint === PEOPLE_CONSTRAINTS.membersEmail ||
-            violation.constraint === PEOPLE_CONSTRAINTS.membersUserId) {
+            violation.constraint === PEOPLE_CONSTRAINTS.accountsUserId) {
           throw PeopleManagementDomainError.duplicateMember([
             violation.constraint === PEOPLE_CONSTRAINTS.membersCpf ? 'cpf'
               : violation.constraint === PEOPLE_CONSTRAINTS.membersEmail ? 'email' : 'userId',
@@ -186,7 +198,6 @@ export class DrizzleORMMemberRepository implements MemberRepository {
     try {
       await this.db.transaction(async (tx) => {
         const updated = await tx.update(members).set({
-          userId: snapshot.userId,
           fullName: snapshot.fullName,
           cnpj: snapshot.cnpj,
           phoneCountryCode: snapshot.phoneCountryCode,
@@ -202,9 +213,11 @@ export class DrizzleORMMemberRepository implements MemberRepository {
           addressZipCode: snapshot.addressZipCode,
           addressCountry: snapshot.addressCountry,
           status: snapshot.status,
+          memberAffiliationTypes: snapshot.memberAffiliationTypes,
           updatedAt: snapshot.updatedAt,
         }).where(eq(members.memberId, snapshot.memberId)).returning({ memberId: members.memberId });
         if (updated.length === 0) throw PeopleManagementDomainError.notFound(snapshot.memberId);
+        await this.syncAccounts(tx as unknown as DrizzleDatabase, snapshot.memberId, snapshot.accounts);
         if (auditMetadata) await tx.insert(memberAuditEvents).values(this.auditRow(snapshot.memberId, auditMetadata));
       });
     } catch (error) {
@@ -214,8 +227,9 @@ export class DrizzleORMMemberRepository implements MemberRepository {
       if (violation.constraint === PEOPLE_CONSTRAINTS.membersEmail) {
         throw PeopleManagementDomainError.duplicateMember(['email']);
       }
-      if (violation.constraint === PEOPLE_CONSTRAINTS.membersUserId) {
-        throw PeopleManagementDomainError.userAlreadyLinked(snapshot.memberId, snapshot.userId ?? '');
+      if (violation.constraint === PEOPLE_CONSTRAINTS.accountsUserId ||
+          violation.constraint === PEOPLE_CONSTRAINTS.accountsMemberRole) {
+        throw PeopleManagementDomainError.userAlreadyLinked(snapshot.memberId, '');
       }
       if (violation.constraint === PEOPLE_CONSTRAINTS.auditIdempotencyKey && auditMetadata) {
         const [existing] = await this.db.select({ memberId: memberAuditEvents.memberId, eventType: memberAuditEvents.eventType })
@@ -240,6 +254,41 @@ export class DrizzleORMMemberRepository implements MemberRepository {
 
   withTransaction(transaction: TransactionContext): MemberRepository {
     return new DrizzleORMMemberRepository(unwrapTransactionContext(transaction), { generateEventId: this.generateEventId });
+  }
+
+  private async hydrateOne(row: MemberRow | undefined): Promise<Member | null> {
+    if (!row) return null;
+    const accounts = await this.loadAccounts([row.memberId]);
+    return Member.with(toProps(row, accounts.get(row.memberId) ?? []));
+  }
+
+  /** Contas ligadas (uma por vínculo), na ordem em que foram ligadas. */
+  private async loadAccounts(memberIds: string[]): Promise<Map<string, MemberAccount[]>> {
+    const byMember = new Map<string, MemberAccount[]>();
+    if (memberIds.length === 0) return byMember;
+    const rows = await this.db.select().from(memberAccounts)
+      .where(inArray(memberAccounts.memberId, memberIds))
+      .orderBy(asc(memberAccounts.linkedAt), asc(memberAccounts.role));
+    for (const row of rows) {
+      const list = byMember.get(row.memberId) ?? [];
+      list.push({ userId: row.userId, role: row.role });
+      byMember.set(row.memberId, list);
+    }
+    return byMember;
+  }
+
+  /** Grava as contas do snapshot: remove as que saíram e insere as novas. */
+  private async syncAccounts(tx: DrizzleDatabase, memberId: string, accounts: MemberAccount[]): Promise<void> {
+    const current = await tx.select().from(memberAccounts).where(eq(memberAccounts.memberId, memberId));
+    const keep = new Set(accounts.map((account) => `${account.userId}:${account.role}`));
+    for (const row of current) {
+      if (!keep.has(`${row.userId}:${row.role}`)) {
+        await tx.delete(memberAccounts).where(and(eq(memberAccounts.memberId, memberId), eq(memberAccounts.userId, row.userId)));
+      }
+    }
+    const existing = new Set(current.map((row) => `${row.userId}:${row.role}`));
+    const added = accounts.filter((account) => !existing.has(`${account.userId}:${account.role}`));
+    if (added.length > 0) await tx.insert(memberAccounts).values(added.map((account) => ({ memberId, ...account })));
   }
 
   private auditRow(memberId: string, audit: MemberAuditMetadata) {

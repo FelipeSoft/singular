@@ -62,7 +62,7 @@ describeDb('Attendance Tracking real module seams', () => {
       addressState: 'SP',
       addressZipCode: '13000000',
       addressCountry: 'Brasil',
-      memberAffiliationType: 'STUDENT',
+      memberAffiliationTypes: ['STUDENT'],
     });
     const studentId = member.memberId;
     const courseRepository = new DrizzleORMCourseRepository(database.db);

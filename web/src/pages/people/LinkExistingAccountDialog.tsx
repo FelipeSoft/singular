@@ -1,7 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link2 } from 'lucide-react'
 import { ApiError } from '../../api/client'
-import { listLinkableUsers, linkUserToMember, type LinkableUser, type MemberListItem } from '../../api/people'
+import {
+  listLinkableUsers,
+  linkUserToMember,
+  rolesWithoutAccount,
+  type LinkableUser,
+  type MemberAffiliationType,
+  type MemberListItem,
+} from '../../api/people'
 import { useIdempotencyKey } from '../../api/useIdempotencyKey'
 import { Button } from '../../design-system/Button'
 import { Dialog } from '../../design-system/Dialog'
@@ -11,6 +18,7 @@ import { TextField } from '../../design-system/TextField'
 import { errorMessage } from '../../design-system/form-errors'
 import { InfoBox } from '../../design-system/InfoBox'
 import { Pagination } from '../../design-system/Pagination'
+import { Select } from '../../design-system/Select'
 import { AFFILIATION_LABELS, MEMBER_STATUS } from './labels'
 
 const PAGE_SIZE = 20
@@ -29,8 +37,12 @@ export function LinkExistingAccountDialog({
   onClose(): void
   onDone(): void
 }) {
-  const [search, setSearch] = useState(member.email)
-  const [appliedSearch, setAppliedSearch] = useState(member.email)
+  // Uma conta por vínculo (ADR-035): escolhe para qual vínculo, ainda sem conta, a conta será vinculada.
+  const availableRoles = rolesWithoutAccount(member)
+  const [role, setRole] = useState<MemberAffiliationType | undefined>(availableRoles[0])
+  const firstSearch = member.accounts.length === 0 ? member.email : ''
+  const [search, setSearch] = useState(firstSearch)
+  const [appliedSearch, setAppliedSearch] = useState(firstSearch)
   const [page, setPage] = useState(1)
   const [reloadToken, setReloadToken] = useState(0)
   const [result, setResult] = useState<LoadResult | null>(null)
@@ -39,11 +51,13 @@ export function LinkExistingAccountDialog({
   const [linkError, setLinkError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const idempotency = useIdempotencyKey()
-  const requestKey = `${member.memberId}:${appliedSearch}:${page}:${reloadToken}`
+  const requestKey = `${member.memberId}:${role}:${appliedSearch}:${page}:${reloadToken}`
+  const searchReady = appliedSearch.length >= 2
 
   useEffect(() => {
+    if (!searchReady) return
     const controller = new AbortController()
-    listLinkableUsers(member.memberId, { page, limit: PAGE_SIZE, search: appliedSearch }, controller.signal)
+    listLinkableUsers(member.memberId, { page, limit: PAGE_SIZE, search: appliedSearch, role }, controller.signal)
       .then((response) => setResult({ requestKey, page: response }))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
@@ -53,11 +67,18 @@ export function LinkExistingAccountDialog({
         })
       })
     return () => controller.abort()
-  }, [member.memberId, appliedSearch, page, requestKey])
+  }, [member.memberId, appliedSearch, page, role, requestKey, searchReady])
 
-  const loading = result?.requestKey !== requestKey
+  const loading = searchReady && result?.requestKey !== requestKey
   const loadError = !loading ? result?.error : undefined
-  const candidatePage = !loading ? result?.page : undefined
+  const candidatePage = !loading && searchReady ? result?.page : undefined
+
+  const changeRole = (next: MemberAffiliationType) => {
+    setRole(next)
+    setSelectedUserId('')
+    setLinkError(null)
+    setPage(1)
+  }
 
   const searchCandidates = (event: FormEvent) => {
     event.preventDefault()
@@ -130,7 +151,7 @@ export function LinkExistingAccountDialog({
       busy={submitting}
       onClose={onClose}
       title="Vincular conta existente"
-      description="Associe uma conta de acesso ao cadastro desta pessoa."
+      description="Associe uma conta de acesso a um vínculo desta pessoa. Cada vínculo tem a própria conta."
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
@@ -157,14 +178,24 @@ export function LinkExistingAccountDialog({
           <h3 className="text-label font-semibold">Pessoa</h3>
           <p className="break-words font-medium">{member.fullName}</p>
           <p className="break-all text-caption text-text-muted">{member.email}</p>
-          <p className="text-caption">{AFFILIATION_LABELS[member.memberAffiliationType]}</p>
+          <p className="text-caption">{member.memberAffiliationTypes.map((type) => AFFILIATION_LABELS[type]).join(', ')}</p>
           <StatusBadge {...MEMBER_STATUS[member.status]} />
         </section>
 
         <section className="flex flex-col gap-2 rounded-card border border-border p-3" aria-label="Conta de acesso">
           <h3 className="text-label font-semibold">Conta de acesso</h3>
+          {availableRoles.length > 1 ? (
+            <Select
+              label="Vincular ao vínculo"
+              value={role ?? ''}
+              onChange={(event) => changeRole(event.target.value as MemberAffiliationType)}
+              options={availableRoles.map((value) => ({ value, label: AFFILIATION_LABELS[value] }))}
+            />
+          ) : (
+            role && <p className="text-caption">Vínculo: <strong>{AFFILIATION_LABELS[role]}</strong></p>
+          )}
           <p className="text-caption text-text-muted">
-            Selecione uma conta ativa, sem outro vínculo e com perfil compatível.
+            Selecione uma conta ativa, sem outro vínculo e com o perfil {role ? AFFILIATION_LABELS[role] : 'do vínculo'}.
           </p>
           {!selectedUserId && <p className="text-caption text-text-muted">Nenhuma conta selecionada.</p>}
           {selectedUserId && candidatePage?.data.find((user) => user.userId === selectedUserId) && (
@@ -189,7 +220,9 @@ export function LinkExistingAccountDialog({
         </Button>
       </form>
 
-      {loadError ? (
+      {!searchReady ? (
+        <p className="text-body text-text-muted">Digite parte do e-mail da conta e clique em Buscar.</p>
+      ) : loadError ? (
         <ErrorState
           message={loadError.message}
           correlationId={loadError.retryable ? loadError.correlationId : null}
@@ -212,7 +245,7 @@ export function LinkExistingAccountDialog({
         </>
       ) : (
         <EmptyState title="Nenhuma conta elegível encontrada">
-          Tente outro trecho do e-mail. Só aparecem contas ativas, sem vínculo e com o mesmo perfil da pessoa.
+          Tente outro trecho do e-mail. Só aparecem contas ativas, sem vínculo e com o perfil escolhido.
         </EmptyState>
       )}
 

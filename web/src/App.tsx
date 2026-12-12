@@ -6,7 +6,13 @@ import { ALL_MENU_ITEMS } from './layout/menu'
 import { AbsenceJustificationPage } from './attendance/pages/AbsenceJustificationPage'
 import { AttendanceTrackingPage } from './attendance/pages/AttendanceTrackingPage'
 import { LessonAttendancePage } from './attendance/pages/LessonAttendancePage'
-import { LessonSchedulePage } from './attendance/pages/LessonSchedulePage'
+import { AcademicStructurePage } from './academic/pages/AcademicStructurePage'
+import { CoursesPage } from './academic/pages/CoursesPage'
+import { OfferingsPage } from './academic/pages/OfferingsPage'
+import { SubjectsPage } from './academic/pages/SubjectsPage'
+import { LessonPlanningPage } from './lessons/pages/LessonPlanningPage'
+import { LessonSchedulePage } from './lessons/pages/LessonSchedulePage'
+import { InboxPage } from './inbox/InboxPage'
 import { HomePage } from './pages/home/HomePage'
 import { LoginPage } from './pages/login/LoginPage'
 import { PeoplePage } from './pages/people/PeoplePage'
@@ -27,10 +33,15 @@ const BUILT = new Set([
   '/frequencia/justificar',
   '/frequencia/minha',
   '/aulas/cronograma',
+  '/aulas/planejamento',
+  '/estrutura-academica',
   '/pessoas',
   '/matriculas',
-  '/usuarios'
+  '/solicitacoes',
 ])
+
+/** Quem vê a Estrutura Acadêmica; só `COORDINATOR` vê os formulários (spec 05 §5.2). */
+const ACADEMIC_READERS = ['TEACHER', 'ADMINISTRATIVE_STAFF', 'COORDINATOR'] as const
 
 function LegacyAttendanceTrackingRedirect() {
   const user = useCurrentUser()
@@ -112,6 +123,51 @@ export default function App() {
           }
         />
         <Route
+          path="aulas/planejamento"
+          element={
+            <RequireRole roles={['TEACHER', 'COORDINATOR']}>
+              <LessonPlanningPage />
+            </RequireRole>
+          }
+        />
+        {/* Execução e Materiais viraram ações da aula no Cronograma; Relatórios saiu por enquanto. */}
+        <Route path="aulas/execucao" element={<Navigate to="/aulas/cronograma" replace />} />
+        <Route path="aulas/materiais" element={<Navigate to="/aulas/cronograma" replace />} />
+        <Route path="relatorios" element={<Navigate to="/" replace />} />
+        <Route
+          path="estrutura-academica"
+          element={
+            <RequireRole roles={ACADEMIC_READERS}>
+              <AcademicStructurePage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="estrutura-academica/cursos"
+          element={
+            <RequireRole roles={ACADEMIC_READERS}>
+              <CoursesPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="estrutura-academica/disciplinas"
+          element={
+            <RequireRole roles={ACADEMIC_READERS}>
+              <SubjectsPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="estrutura-academica/ofertas"
+          element={
+            <RequireRole roles={ACADEMIC_READERS}>
+              <OfferingsPage />
+            </RequireRole>
+          }
+        />
+        <Route path="estrutura-academica/mapa" element={<Navigate to="/aulas/cronograma?modo=agenda" replace />} />
+        <Route
           path="aulas/:lessonId/frequencia"
           element={
             <RequireRole roles={['TEACHER', 'COORDINATOR']}>
@@ -148,9 +204,17 @@ export default function App() {
             }
           />
         ))}
+        <Route
+          path="solicitacoes"
+          element={
+            <RequireRole roles={['ADMINISTRATIVE_STAFF', 'COORDINATOR']}>
+              <InboxPage />
+            </RequireRole>
+          }
+        />
         <Route path="frequencia/justificativas" element={<Navigate to="/solicitacoes?tipo=justificativa" replace />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
   )
-}
+}

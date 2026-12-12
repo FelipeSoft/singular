@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createHttpHarness, type HttpHarness } from '../../../test-support/http-harness';
+import { createHttpHarness, PASSWORD, type HttpHarness } from '../../../test-support/http-harness';
 import { createTestDatabase, type TestDatabase } from '../../../test-support/test-database';
 import { UserRole } from '../../identity-access-management/facades/iam-contract';
 
@@ -15,7 +15,7 @@ afterAll(async () => {
   await database?.dispose();
 });
 beforeEach(async () => {
-  await database.pool.query('TRUNCATE member_audit_events, members, iam_audit_events, users');
+  await database.pool.query('TRUNCATE member_accounts, member_audit_events, members, iam_audit_events, users');
 });
 
 describe('People Management HTTP (IT-MEM)', () => {
@@ -116,7 +116,7 @@ describe('People Management HTTP (IT-MEM)', () => {
       addressState: 'SP',
       addressZipCode: '13800000',
       addressCountry: 'Brasil',
-      memberAffiliationType: 'STUDENT',
+      memberAffiliationTypes: ['STUDENT'],
     };
 
     const created = await h.call({
@@ -159,5 +159,83 @@ describe('People Management HTTP (IT-MEM)', () => {
       payload: { cpf: '11144477735' },
     });
     expect(cpfUpdate.statusCode).toBe(403);
+  });
+
+  it('várias roles: professor vira também aluno sem duplicar o cadastro, com uma conta por role', async () => {
+    await h.seedUser('coord@sanquim.edu.br', UserRole.COORDINATOR);
+    const coordCookie = await h.login('coord@sanquim.edu.br');
+    await h.seedUser('secretaria@sanquim.edu.br', UserRole.ADMINISTRATIVE_STAFF);
+    const staffCookie = await h.login('secretaria@sanquim.edu.br');
+    const person = await h.seedMember({ email: 'prof@sanquim.edu.br', affiliation: 'TEACHER' });
+    const teacherAccount = await h.seedUser('prof@sanquim.edu.br', UserRole.TEACHER);
+    const studentAccount = await h.seedUser('prof.aluno@sanquim.edu.br', UserRole.STUDENT);
+    const link = (userId: string, cookie = coordCookie) => h.call({
+      method: 'PATCH', url: `/api/v1/members/${person.memberId}/link-user`, cookie, payload: { userId },
+    });
+    const setTypes = (types: string[], cookie = staffCookie) => h.call({
+      method: 'PUT', url: `/api/v1/members/${person.memberId}/affiliations`, cookie, payload: { memberAffiliationTypes: types },
+    });
+
+    expect((await link(teacherAccount.userId)).statusCode).toBe(204);
+    // Conta de aluno ainda não serve: a pessoa não tem o vínculo STUDENT.
+    expect((await link(studentAccount.userId)).statusCode).toBe(422);
+
+    const changed = await setTypes(['TEACHER', 'STUDENT']);
+    expect(changed.statusCode).toBe(200);
+    expect(JSON.parse(changed.body)).toMatchObject({ memberAffiliationTypes: ['TEACHER', 'STUDENT'], revokedUserIds: [] });
+
+    const candidates = await h.call({
+      method: 'GET', url: `/api/v1/members/${person.memberId}/linkable-users?search=prof&role=STUDENT`, cookie: staffCookie,
+    });
+    expect(JSON.parse(candidates.body).data.map((u: { userId: string }) => u.userId)).toEqual([studentAccount.userId]);
+    const teacherCandidates = await h.call({
+      method: 'GET', url: `/api/v1/members/${person.memberId}/linkable-users?search=prof&role=TEACHER`, cookie: staffCookie,
+    });
+    expect(teacherCandidates.statusCode).toBe(409);
+
+    expect((await link(studentAccount.userId)).statusCode).toBe(204);
+    const { rows: members } = await database.pool.query('SELECT count(*)::int AS n FROM members WHERE cpf = $1', [person.cpf]);
+    expect(members[0].n).toBe(1);
+    const single = await h.call({ method: 'GET', url: `/api/v1/members/${person.memberId}`, cookie: staffCookie });
+    expect(JSON.parse(single.body)).toMatchObject({
+      memberAffiliationTypes: ['TEACHER', 'STUDENT'],
+      userId: teacherAccount.userId,
+      accounts: [
+        { userId: teacherAccount.userId, role: 'TEACHER' },
+        { userId: studentAccount.userId, role: 'STUDENT' },
+      ],
+    });
+
+    const students = await h.call({ method: 'GET', url: '/api/v1/members?memberAffiliationType=STUDENT&page=1&limit=20', cookie: staffCookie });
+    expect(JSON.parse(students.body).data.map((m: { memberId: string }) => m.memberId)).toContain(person.memberId);
+
+    expect((await setTypes([])).statusCode).toBe(400);
+    expect((await setTypes(['TEACHER', 'STUDENT', 'COORDINATOR'])).statusCode).toBe(403);
+
+    // Retirar o vínculo de aluno desliga a conta de aluno e revoga o acesso dela.
+    const back = await setTypes(['TEACHER'], coordCookie);
+    expect(back.statusCode).toBe(200);
+    expect(JSON.parse(back.body).revokedUserIds).toEqual([studentAccount.userId]);
+    const { rows: status } = await database.pool.query('SELECT status FROM users WHERE user_id = $1', [studentAccount.userId]);
+    expect(status[0].status).toBe('INACTIVE');
+    const { rows: accounts } = await database.pool.query('SELECT user_id, role FROM member_accounts WHERE member_id = $1', [person.memberId]);
+    expect(accounts).toEqual([{ user_id: teacherAccount.userId, role: 'TEACHER' }]);
+  });
+
+  it('várias roles: inativar a pessoa revoga todas as contas dela', async () => {
+    await h.seedUser('coord@sanquim.edu.br', UserRole.COORDINATOR);
+    const cookie = await h.login('coord@sanquim.edu.br');
+    const person = await h.seedMember({ email: 'multi@sanquim.edu.br', affiliation: 'TEACHER' });
+    await h.call({ method: 'PUT', url: `/api/v1/members/${person.memberId}/affiliations`, cookie, payload: { memberAffiliationTypes: ['TEACHER', 'STUDENT'] } });
+    const teacher = await h.seedUser('multi@sanquim.edu.br', UserRole.TEACHER);
+    const student = await h.seedUser('multi.aluno@sanquim.edu.br', UserRole.STUDENT);
+    for (const userId of [teacher.userId, student.userId]) {
+      const linked = await h.call({ method: 'PATCH', url: `/api/v1/members/${person.memberId}/link-user`, cookie, payload: { userId } });
+      expect(linked.statusCode).toBe(204);
+    }
+    const inactivated = await h.call({ method: 'PATCH', url: `/api/v1/members/${person.memberId}/inactivate`, cookie });
+    expect(inactivated.statusCode).toBe(204);
+    const { rows } = await database.pool.query('SELECT status FROM users WHERE user_id = ANY($1) ORDER BY status', [[teacher.userId, student.userId]]);
+    expect(rows.map((r: { status: string }) => r.status)).toEqual(['INACTIVE', 'INACTIVE']);
   });
 });

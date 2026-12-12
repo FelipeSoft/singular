@@ -111,6 +111,13 @@ function dependencyProblem(error: unknown): Omit<ProblemDetails, 'correlationId'
   return unavailable ? DEPENDENCY_PROBLEMS.SERVICE_UNAVAILABLE : null;
 }
 
+function extensionsOf(error: unknown): Record<string, unknown> {
+  const extensions = (error as { extensions?: unknown }).extensions;
+  if (!extensions || typeof extensions !== 'object') return {};
+  const reserved = new Set(['title', 'details', 'code', 'status', 'correlationId', 'validation']);
+  return Object.fromEntries(Object.entries(extensions).filter(([key]) => !reserved.has(key)));
+}
+
 /** Converte qualquer erro no corpo RFC 7807 (sem stack, SQL ou valores sensíveis). */
 export function toProblem(error: unknown, correlationId: string): ProblemDetails {
   if (isDomainProblemError(error)) {
@@ -121,6 +128,8 @@ export function toProblem(error: unknown, correlationId: string): ProblemDetails
       status: error.statusCode,
       correlationId,
       ...(error.validation.length > 0 && { validation: error.validation.map((v) => ({ field: v.field, message: v.message })) }),
+      // Campos extras previstos no contrato (ex.: `newUpload` do `410 FILE_UPLOAD_EXPIRED`).
+      ...extensionsOf(error),
     };
   }
   if (error instanceof HttpProblemError) {

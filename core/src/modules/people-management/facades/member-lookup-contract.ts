@@ -4,7 +4,7 @@
  * pertence ao Bounded Context de People Management; quando ela existir (Step 5), a classe real
  * satisfaz este contrato estruturalmente e este arquivo passa a reexportar os tipos dela.
  *
- * A spec cita `MemberSummary` sem defini-lo e fala em "`role`/`roles`"; decisão B7: `role` único.
+ * A spec cita `MemberSummary` sem defini-lo e fala em "`role`/`roles`"; decisão B7 (`role` único) revista em 2026-12-12: `roles` (multi-vínculo).
  */
 export type MemberStatus = 'ACTIVE' | 'INACTIVE';
 export type MemberAffiliationType = 'STUDENT' | 'TEACHER' | 'COORDINATOR' | 'ADMINISTRATIVE_STAFF';
@@ -15,7 +15,8 @@ export interface MemberSummary {
   /** Nome exibido no cabeçalho do frontend (`GET /api/v1/auth/me`). */
   fullName: string;
   status: MemberStatus;
-  role: MemberAffiliationType;
+  /** Vínculos da pessoa (multi-vínculo, 2026-12-12). */
+  roles: MemberAffiliationType[];
 }
 
 export interface PeopleManagementMemberLookup {

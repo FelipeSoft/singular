@@ -21,7 +21,7 @@ const validInput = () => ({
   addressState: 'SP',
   addressZipCode: '13800000',
   addressCountry: 'Brasil',
-  memberAffiliationType: MemberAffiliationType.STUDENT,
+  memberAffiliationTypes: [MemberAffiliationType.STUDENT] as MemberAffiliationType[],
 });
 
 describe('UT-MEM-01 — Criação de membro', () => {
@@ -57,8 +57,8 @@ describe('UT-MEM-01 — Criação de membro', () => {
 describe('UT-MEM-02/03 — vínculo e ciclo de vida', () => {
   it('vincula uma única vez', () => {
     const member = Member.create(validInput());
-    member.linkUser(uuid());
-    expect(() => member.linkUser(uuid())).toThrow(PeopleManagementDomainError);
+    member.linkUser(uuid(), MemberAffiliationType.STUDENT);
+    expect(() => member.linkUser(uuid(), MemberAffiliationType.STUDENT)).toThrow(PeopleManagementDomainError);
   });
 
   it('alterna status e rejeita autotransições', () => {
@@ -75,6 +75,64 @@ describe('UT-MEM-02/03 — vínculo e ciclo de vida', () => {
     expect(() => member.updateDetails({ cpf: '52998224725' } as never)).toThrow(PeopleManagementDomainError);
     member.updateDetails({ cnpj: '11222333000181' });
     expect(member.cnpj).toBe('11222333000181');
+  });
+});
+
+describe('Multi-vínculo (2026-12-12) — uma pessoa com vários vínculos', () => {
+  it('cria com vários vínculos, sem repetir, mantendo o principal em primeiro', () => {
+    const member = Member.create({
+      ...validInput(),
+      memberAffiliationTypes: [MemberAffiliationType.TEACHER, MemberAffiliationType.STUDENT, MemberAffiliationType.TEACHER],
+    });
+    expect(member.memberAffiliationTypes).toEqual([MemberAffiliationType.TEACHER, MemberAffiliationType.STUDENT]);
+    expect(member.primaryAffiliationType).toBe(MemberAffiliationType.TEACHER);
+    expect(member.hasAffiliation(MemberAffiliationType.STUDENT)).toBe(true);
+  });
+
+  it('exige pelo menos um vínculo válido', () => {
+    expect(() => Member.create({ ...validInput(), memberAffiliationTypes: [] })).toThrow(PeopleManagementDomainError);
+    expect(() => Member.create({ ...validInput(), memberAffiliationTypes: ['ADMIN' as never] })).toThrow(PeopleManagementDomainError);
+  });
+
+  it('professor passa a ser também aluno sem duplicar o cadastro', () => {
+    const member = Member.create({ ...validInput(), memberAffiliationTypes: [MemberAffiliationType.TEACHER] });
+    const memberId = member.memberId;
+    expect(member.replaceAffiliationTypes([MemberAffiliationType.TEACHER, MemberAffiliationType.STUDENT]).changed).toBe(true);
+    expect(member.memberId).toBe(memberId);
+    expect(member.memberAffiliationTypes).toEqual([MemberAffiliationType.TEACHER, MemberAffiliationType.STUDENT]);
+  });
+
+  it('lista igual não altera nada; lista vazia e pessoa inativa são recusadas', () => {
+    const member = Member.create(validInput());
+    expect(member.replaceAffiliationTypes([MemberAffiliationType.STUDENT]).changed).toBe(false);
+    expect(() => member.replaceAffiliationTypes([])).toThrow(PeopleManagementDomainError);
+    member.inactivate();
+    expect(() => member.replaceAffiliationTypes([MemberAffiliationType.TEACHER])).toThrow(PeopleManagementDomainError);
+  });
+
+  it('uma conta por role: uma conta para cada vínculo, nunca duas no mesmo vínculo', () => {
+    const member = Member.create({ ...validInput(), memberAffiliationTypes: [MemberAffiliationType.TEACHER, MemberAffiliationType.STUDENT] });
+    member.linkUser('0195a1b2-c3d4-7000-8000-000000000901', MemberAffiliationType.TEACHER);
+    member.linkUser('0195a1b2-c3d4-7000-8000-000000000902', MemberAffiliationType.STUDENT);
+    expect(member.accounts).toEqual([
+      { userId: '0195a1b2-c3d4-7000-8000-000000000901', role: 'TEACHER' },
+      { userId: '0195a1b2-c3d4-7000-8000-000000000902', role: 'STUDENT' },
+    ]);
+    expect(() => member.linkUser('0195a1b2-c3d4-7000-8000-000000000903', MemberAffiliationType.STUDENT)).toThrow(PeopleManagementDomainError);
+    expect(() => member.linkUser('0195a1b2-c3d4-7000-8000-000000000903', MemberAffiliationType.COORDINATOR)).toThrow(PeopleManagementDomainError);
+  });
+
+  it('retirar o vínculo desliga a conta dele', () => {
+    const member = Member.create({ ...validInput(), memberAffiliationTypes: [MemberAffiliationType.TEACHER, MemberAffiliationType.STUDENT] });
+    member.linkUser('0195a1b2-c3d4-7000-8000-000000000902', MemberAffiliationType.STUDENT);
+    const result = member.replaceAffiliationTypes([MemberAffiliationType.TEACHER]);
+    expect(result.unlinkedAccounts).toEqual([{ userId: '0195a1b2-c3d4-7000-8000-000000000902', role: 'STUDENT' }]);
+    expect(member.accounts).toEqual([]);
+  });
+
+  it('updateDetails não muda vínculos (há operação própria)', () => {
+    const member = Member.create(validInput());
+    expect(() => member.updateDetails({ memberAffiliationTypes: ['TEACHER'] } as never)).toThrow(PeopleManagementDomainError);
   });
 });
 

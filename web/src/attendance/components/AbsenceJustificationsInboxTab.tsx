@@ -69,7 +69,7 @@ export function AbsenceJustificationsInboxTab() {
         setLoadError(err instanceof ApiError ? err : new ApiError({ status: 0, code: 'UNEXPECTED_ERROR' }))
       }
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }, [])
 
@@ -274,4 +274,4 @@ export function AbsenceJustificationsInboxTab() {
       </Dialog>
     </div>
   )
-}
+}

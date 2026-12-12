@@ -97,5 +97,21 @@ describeDb('DrizzleORMClassroomGroupRepository integration', () => {
     await expect(groupRepo.saveWithOptimisticLock(staleGroup, 1)).rejects.toMatchObject({
       code: 'ACADEMIC_CATALOG_OPTIMISTIC_LOCK_CONFLICT',
     });
+
+    // Turma cancelada libera o horário do professor para outra oferta.
+    const canceledGroup = ClassroomGroup.with(updated.toSnapshot());
+    canceledGroup.cancel();
+    await groupRepo.save(canceledGroup, {
+      aggregateType: 'CLASSROOM_GROUP',
+      aggregateId: group.classroomGroupId,
+      eventType: 'ClassroomGroupCanceled',
+      actorId,
+      correlationId,
+      idempotencyKey: randomUUID(),
+      details: {},
+    });
+    await expect(
+      groupRepo.findTeacherScheduleConflicts(teacherId, '2026.1', 'SEG 09:00-10:30'),
+    ).resolves.toHaveLength(0);
   });
-});
+});

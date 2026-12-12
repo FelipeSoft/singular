@@ -7,8 +7,8 @@ import * as attendanceTrackingSchema from '../modules/attendance-tracking/models
 import * as enrollmentsSchema from '../modules/enrollments/models/repositories/schema';
 import * as iamSchema from '../modules/identity-access-management/models/repositories/schema';
 import * as lessonsSchema from '../modules/lessons/models/repositories/schema';
-
 import * as peopleManagementSchema from '../modules/people-management/models/repositories/schema';
+import * as fileUploadSchema from '../shared/storage/schema';
 
 export const schema = {
   ...iamSchema,
@@ -17,6 +17,7 @@ export const schema = {
   ...enrollmentsSchema,
   ...attendanceTrackingSchema,
   ...academicCatalogSchema,
+  ...fileUploadSchema,
 };
 
 export interface TestDatabase {
@@ -94,4 +95,4 @@ export async function createTestDatabase(
     close: dispose,
     dispose,
   };
-}
+}

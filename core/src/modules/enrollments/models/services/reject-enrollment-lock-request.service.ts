@@ -10,8 +10,8 @@ export class RejectEnrollmentLockRequestService {
   constructor(private readonly commands: EnrollmentCommandService) {}
 
   async execute(input: RejectEnrollmentLockRequestInput, transaction?: TransactionContext): Promise<EnrollmentLockRequestOutput> {
-    const decidedById = requireDecisionActor(input);
-    const { snapshot } = await this.commands.execute({ ...input, actorId: decidedById }, {
+    const { decidedById, actorId } = requireDecisionActor(input);
+    const { snapshot } = await this.commands.execute({ ...input, actorId }, {
       commandType: 'reject-lock-request', primaryEvent: 'EnrollmentLockRequestRejected',
       update: (enrollment) => enrollment.rejectLockRequest(decidedById, input.response),
     }, transaction);

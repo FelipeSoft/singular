@@ -9,7 +9,7 @@ import {
   type AttendanceListItem,
 } from '../../api/attendance'
 import { ApiError } from '../../api/client'
-import { uploadFileForPurpose } from '../../api/upload'
+import { uploadFileForPurpose, consumeUploadedFile } from '../../api/upload'
 import { useIdempotencyKey } from '../../api/useIdempotencyKey'
 import { Button } from '../../design-system/Button'
 import { FileUpload } from '../../design-system/FileUpload'
@@ -75,7 +75,7 @@ export function AbsenceJustificationPage() {
           setLoadError(err instanceof ApiError ? err : new ApiError({ status: 0, code: 'UNEXPECTED_ERROR' }))
         }
       } finally {
-        setLoading(false)
+        if (!signal?.aborted) setLoading(false)
       }
     },
     [studentMemberId],
@@ -153,20 +153,17 @@ export function AbsenceJustificationPage() {
           size: attachment.size,
           lastModified: attachment.lastModified,
         })
-        fileId = await uploadFileForPurpose(attachment, 'JUSTIFICATION_ATTACHMENT', upKey)
+        fileId = await uploadFileForPurpose(attachment, 'ABSENCE_JUSTIFICATION', upKey)
       }
 
-      const idempKey = submitKey.keyFor({
-        attendanceId: parsed.data.attendanceId,
-        reason: parsed.data.reason,
-        fileId,
-      })
-
-      await submitAbsenceJustification(
-        parsed.data.attendanceId,
-        { reason: parsed.data.reason, fileId },
-        idempKey,
-      )
+      const submit = (currentFileId: string | null) =>
+        submitAbsenceJustification(
+          parsed.data.attendanceId,
+          { reason: parsed.data.reason, fileId: currentFileId },
+          submitKey.keyFor({ attendanceId: parsed.data.attendanceId, reason: parsed.data.reason, fileId: currentFileId }),
+        )
+      if (attachment && fileId) await consumeUploadedFile(attachment, fileId, submit)
+      else await submit(null)
 
       submitKey.reset()
       uploadKey.reset()
@@ -313,4 +310,4 @@ export function AbsenceJustificationPage() {
       )}
     </div>
   )
-}
+}

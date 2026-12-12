@@ -11,6 +11,18 @@ export interface AppConfig {
   cookie: { name: string; domain?: string; secure: boolean; sameSite: SameSite };
   corsOrigins: string[];
   passwordHasher: { memoryCostKiB?: number; timeCost?: number; parallelism?: number };
+  /** Object Storage (ADR-026). Ausente quando `S3_BUCKET` não está definido: o upload responde 503. */
+  s3?: S3Config;
+}
+
+export interface S3Config {
+  /** Vazio no Amazon S3; `http://localhost:9000` no MinIO de desenvolvimento. */
+  endpoint?: string;
+  region: string;
+  bucket: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  forcePathStyle: boolean;
 }
 
 const DEFAULT_EXPIRES_IN_SECONDS = 28_800; // 8 h (exemplo de `03`)
@@ -60,6 +72,18 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
   const timeCost = optionalPositiveInt(env, 'PASSWORD_HASH_TIME_COST');
   const parallelism = optionalPositiveInt(env, 'PASSWORD_HASH_PARALLELISM');
 
+  const bucket = env['S3_BUCKET']?.trim();
+  const s3: S3Config | undefined = bucket
+    ? {
+        ...(env['S3_ENDPOINT']?.trim() ? { endpoint: env['S3_ENDPOINT'].trim() } : {}),
+        region: env['S3_REGION']?.trim() || 'us-east-1',
+        bucket,
+        ...(env['S3_ACCESS_KEY_ID'] ? { accessKeyId: env['S3_ACCESS_KEY_ID'] } : {}),
+        ...(env['S3_SECRET_ACCESS_KEY'] ? { secretAccessKey: env['S3_SECRET_ACCESS_KEY'] } : {}),
+        forcePathStyle: env['S3_FORCE_PATH_STYLE'] === 'true',
+      }
+    : undefined;
+
   return {
     nodeEnv,
     port,
@@ -87,5 +111,6 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
       ...(timeCost !== undefined && { timeCost }),
       ...(parallelism !== undefined && { parallelism }),
     },
+    ...(s3 ? { s3 } : {}),
   };
 }

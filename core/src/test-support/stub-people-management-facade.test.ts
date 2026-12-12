@@ -5,7 +5,7 @@ import { StubPeopleManagementFacade } from './stub-people-management-facade';
 
 const correlationId = randomUUID();
 const userId = randomUUID();
-const member = { memberId: randomUUID(), userId, fullName: 'Prof. Teste', status: 'ACTIVE', role: 'TEACHER' } as const;
+const member = { memberId: randomUUID(), userId, fullName: 'Prof. Teste', status: 'ACTIVE', roles: ['TEACHER'] } as { memberId: string; userId: string; fullName: string; status: 'ACTIVE'; roles: ('TEACHER')[] };
 
 it('IT-FAC-27 limita o lote, omite IDs desconhecidos e formata apenas os campos de contato', async () => {
   const people = new StubPeopleManagementFacade();

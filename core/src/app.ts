@@ -28,6 +28,7 @@ import {
 } from './modules/people-management/controllers/people-management.controller';
 import { CORRELATION_HEADER, resolveCorrelationId, runWithCorrelationId } from './shared/correlation';
 import { installProblemHandlers } from './shared/http/error-handler';
+import { registerFileUploadRoutes, type FileUploadControllerDeps } from './shared/storage/file-upload.controller';
 
 export interface AppOptions {
   logger?: Logger;
@@ -37,6 +38,7 @@ export interface AppOptions {
   lessons?: LessonsControllerDeps;
   academicCatalog?: AcademicCatalogControllerDeps;
   enrollments?: EnrollmentsControllerDeps;
+  fileUploads?: FileUploadControllerDeps;
   corsOrigins?: string[];
   healthCheck?: () => Promise<void>;
   testActorHeaders?: boolean;
@@ -135,6 +137,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   }
   if (options.enrollments) {
     registerEnrollmentsRoutes(app, options.enrollments);
+  }
+  if (options.fileUploads) {
+    const fileUploadDeps = options.fileUploads;
+    await app.register(async (filesApp) => {
+      registerFileUploadRoutes(filesApp, fileUploadDeps);
+    }, { prefix: '/api/v1' });
   }
   return app;
 }

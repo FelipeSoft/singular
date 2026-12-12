@@ -13,8 +13,8 @@ export class ApproveEnrollmentLockRequestService {
     private readonly academicCatalogFacade: Pick<AcademicCatalogClassroomEnrollmentContract, 'releaseClassroomSeat'>) {}
 
   async execute(input: ApproveEnrollmentLockRequestInput, transaction?: TransactionContext): Promise<EnrollmentLockRequestOutput> {
-    const decidedById = requireDecisionActor(input);
-    const command = { ...input, actorId: decidedById };
+    const { decidedById, actorId } = requireDecisionActor(input);
+    const command = { ...input, actorId };
     const { snapshot } = await this.commands.execute(command, {
       commandType: 'approve-lock-request', primaryEvent: 'EnrollmentLockRequestApproved',
       update: (enrollment) => enrollment.approveLockRequest(decidedById, input.response),

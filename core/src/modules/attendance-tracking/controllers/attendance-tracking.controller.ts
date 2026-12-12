@@ -8,6 +8,7 @@ import { AbsenceJustificationStatus } from '../models/domain/absence-justificati
 import { AttendanceStatus } from '../models/domain/attendance.js';
 import {
   ApproveAbsenceJustificationService,
+  GetAbsenceJustificationFileService,
   GetStudentAttendanceSummaryService,
   ListAbsenceJustificationsService,
   RecordAttendanceItemInput,
@@ -50,6 +51,8 @@ export interface AttendanceTrackingControllerDeps {
   rejectAbsenceJustificationService: RejectAbsenceJustificationService;
   getStudentAttendanceSummaryService: GetStudentAttendanceSummaryService;
   listAbsenceJustificationsService: ListAbsenceJustificationsService;
+  /** Comprovante da justificativa; ausente, a rota não é registrada. */
+  getAbsenceJustificationFileService?: GetAbsenceJustificationFileService;
   now?: () => Date;
 }
 
@@ -243,6 +246,34 @@ export function createAttendanceTrackingController(
       },
     );
 
+    // 4b. Abrir comprovante da justificativa (URL assinada de curta duração)
+    const fileService = deps.getAbsenceJustificationFileService;
+    if (fileService) {
+      fastify.get<{ Params: { absenceJustificationId: string } }>(
+        '/api/v1/absence-justifications/:absenceJustificationId/file',
+        {
+          preHandler: [
+            ...authPreHandler,
+            requireRoles(
+              ['STUDENT', 'ADMINISTRATIVE_STAFF', 'COORDINATOR'],
+              'You do not have permission to view justification files.',
+            ),
+          ],
+          schema: { params: absenceJustificationIdParamsSchema },
+        },
+        async (request, reply) => {
+          const auth = request.auth!;
+          const file = await fileService.execute({
+            absenceJustificationId: request.params.absenceJustificationId,
+            actorRole: auth.role,
+            actorMemberId: auth.memberId,
+            correlationId: getCorrelationId(request),
+          });
+          return reply.status(200).send({ ...file, expiresAt: file.expiresAt.toISOString() });
+        },
+      );
+    }
+
     // 5. Reprovar Justificativa de Falta
     fastify.patch<{
       Params: { absenceJustificationId: string };
@@ -391,4 +422,4 @@ export function createAttendanceTrackingController(
       },
     );
   };
-}
+}

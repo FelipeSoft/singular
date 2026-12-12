@@ -3,8 +3,9 @@ import { createAuthenticator, requireRoles, type AccessTokenVerification } from 
 import { HttpProblemError } from '../../../shared/http/problem';
 import { requireIdempotencyKey } from '../../../shared/http/idempotency';
 import { parsePagination } from '../../../shared/http/pagination';
-import { isMemberAffiliationType } from '../models/domain/member-affiliation-type';
+import { normalizeMemberAffiliationTypes, type MemberAffiliationType } from '../models/domain/member-affiliation-type';
 import type {
+  ChangeMemberAffiliationsUseCase,
   GetMemberUseCase,
   InactivateMemberUseCase,
   LinkUserToMemberUseCase,
@@ -16,6 +17,7 @@ import type {
 } from '../models/services';
 import { toMemberListResponse, toMemberResponse } from '../views/people-management-views';
 import {
+  changeAffiliationsSchema,
   changeMemberStatusSchema,
   createMemberSchema,
   getMemberSchema,
@@ -34,6 +36,7 @@ export interface PeopleManagementControllerDeps {
   reactivateMember: ReactivateMemberUseCase;
   getMember: GetMemberUseCase;
   listMembers: ListMembersUseCase;
+  changeMemberAffiliations: ChangeMemberAffiliationsUseCase;
   tokenVerifier: AccessTokenVerification;
   cookieName: string;
 }
@@ -84,10 +87,11 @@ export function registerPeopleManagementRoutes(app: FastifyInstance, deps: Peopl
         addressState: string;
         addressZipCode: string;
         addressCountry: string;
-        memberAffiliationType: string;
+        memberAffiliationTypes: string[];
       };
-      if (!isMemberAffiliationType(body.memberAffiliationType)) {
-        throw HttpProblemError.validation([{ field: 'memberAffiliationType', message: 'Invalid member affiliation type' }]);
+      const memberAffiliationTypes = normalizeMemberAffiliationTypes(body.memberAffiliationTypes);
+      if (!memberAffiliationTypes) {
+        throw HttpProblemError.validation([{ field: 'memberAffiliationTypes', message: 'Invalid member affiliation types' }]);
       }
       const out = await deps.registerMember.execute({
         idempotencyKey: idempotencyKeyOf(request),
@@ -107,7 +111,7 @@ export function registerPeopleManagementRoutes(app: FastifyInstance, deps: Peopl
         addressState: body.addressState,
         addressZipCode: body.addressZipCode,
         addressCountry: body.addressCountry,
-        memberAffiliationType: body.memberAffiliationType,
+        memberAffiliationTypes,
         actorUserId: actor(request).actorUserId,
         correlationId: request.id,
       });
@@ -145,6 +149,34 @@ export function registerPeopleManagementRoutes(app: FastifyInstance, deps: Peopl
     },
   );
 
+  app.put(
+    '/api/v1/members/:memberId/affiliations',
+    {
+      schema: changeAffiliationsSchema,
+      onRequest: [authenticate, requireRoles(MANAGERS, 'You do not have permission to change member affiliations.')],
+      preValidation: [requireIdempotencyKey],
+    },
+    async (request, reply) => {
+      const { memberId } = request.params as { memberId: string };
+      const body = request.body as { memberAffiliationTypes: MemberAffiliationType[] };
+      const currentActor = actor(request);
+      const out = await deps.changeMemberAffiliations.execute({
+        idempotencyKey: idempotencyKeyOf(request),
+        memberId: memberId.toLowerCase(),
+        memberAffiliationTypes: body.memberAffiliationTypes,
+        actorUserId: currentActor.actorUserId,
+        actorRole: currentActor.actorRole as MemberAffiliationType,
+        correlationId: request.id,
+      });
+      return reply.status(200).send({
+        memberId: out.memberId,
+        memberAffiliationTypes: out.memberAffiliationTypes,
+        revokedUserIds: out.revokedUserIds,
+        updatedAt: out.updatedAt.toISOString(),
+      });
+    },
+  );
+
   app.get(
     '/api/v1/members/:memberId/linkable-users',
     {
@@ -153,12 +185,13 @@ export function registerPeopleManagementRoutes(app: FastifyInstance, deps: Peopl
     },
     async (request, reply) => {
       const { memberId } = request.params as { memberId: string };
-      const query = request.query as { page?: string; limit?: string; search: string };
+      const query = request.query as { page?: string; limit?: string; search: string; role?: MemberAffiliationType };
       const { page, limit } = parsePagination(query);
       const currentActor = actor(request);
       const result = await deps.listLinkableUsers.execute({
         memberId: memberId.toLowerCase(),
         search: query.search,
+        ...(query.role && { role: query.role }),
         page,
         limit,
         actorRole: currentActor.actorRole as 'STUDENT' | 'TEACHER' | 'COORDINATOR' | 'ADMINISTRATIVE_STAFF',

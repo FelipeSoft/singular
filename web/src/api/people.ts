@@ -16,9 +16,18 @@ export const linkableUserSchema = z.object({
 })
 export type LinkableUser = z.infer<typeof linkableUserSchema>
 
+/** Uma conta de acesso por vínculo da pessoa (ADR-035): cada conta tem e-mail próprio e um único papel. */
+export const memberAccountSchema = z.object({
+  userId: z.string(),
+  role: memberAffiliationTypeSchema,
+})
+export type MemberAccount = z.infer<typeof memberAccountSchema>
+
 export const memberSchema = z.object({
   memberId: z.string(),
+  /** Conta do vínculo principal (compatibilidade). Todas as contas estão em `accounts`. */
   userId: z.string().nullable(),
+  accounts: z.array(memberAccountSchema),
   fullName: z.string(),
   cpf: z.string(),
   cnpj: z.string().nullable(),
@@ -34,7 +43,8 @@ export const memberSchema = z.object({
   addressState: z.string(),
   addressZipCode: z.string(),
   addressCountry: z.string(),
-  memberAffiliationType: memberAffiliationTypeSchema,
+  /** Vínculos da pessoa; o primeiro é o principal. */
+  memberAffiliationTypes: z.array(memberAffiliationTypeSchema).min(1),
   status: memberStatusSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -44,6 +54,7 @@ export type Member = z.infer<typeof memberSchema>
 export const memberListItemSchema = z.object({
   memberId: z.string(),
   userId: z.string().nullable(),
+  accounts: z.array(memberAccountSchema),
   fullName: z.string(),
   cpf: z.string().nullable(),
   cnpj: z.string().nullable(),
@@ -53,7 +64,7 @@ export const memberListItemSchema = z.object({
   email: z.string(),
   addressCity: z.string().nullable(),
   addressState: z.string().nullable(),
-  memberAffiliationType: memberAffiliationTypeSchema,
+  memberAffiliationTypes: z.array(memberAffiliationTypeSchema).min(1),
   status: memberStatusSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -78,7 +89,7 @@ export async function listMembers(query: ListMembersQuery, signal?: AbortSignal)
 
 export async function listLinkableUsers(
   memberId: string,
-  query: { page?: number; limit?: number; search: string },
+  query: { page?: number; limit?: number; search: string; role?: MemberAffiliationType },
   signal?: AbortSignal,
 ) {
   const { data } = await http.get(`/members/${memberId}/linkable-users`, { params: query, signal })
@@ -102,7 +113,7 @@ export type RegisterMemberInput = Pick<
   | 'addressState'
   | 'addressZipCode'
   | 'addressCountry'
-  | 'memberAffiliationType'
+  | 'memberAffiliationTypes'
 >
 
 export type UpdateMemberInput = Partial<
@@ -147,6 +158,51 @@ export async function reactivateMember(memberId: string, idempotencyKey: string)
   await http.patch(`/members/${memberId}/reactivate`, undefined, withIdempotency(idempotencyKey))
 }
 
+export interface ChangeMemberAffiliationsResult {
+  memberId: string
+  memberAffiliationTypes: MemberAffiliationType[]
+  revokedUserIds: string[]
+  updatedAt: string
+}
+
+const changeAffiliationsResultSchema = z.object({
+  memberId: z.string(),
+  memberAffiliationTypes: z.array(memberAffiliationTypeSchema),
+  revokedUserIds: z.array(z.string()),
+  updatedAt: z.string(),
+})
+
+/** Grava a lista completa de vínculos. Contas de vínculos removidos são desvinculadas e bloqueadas. */
+export async function changeMemberAffiliations(
+  memberId: string,
+  memberAffiliationTypes: MemberAffiliationType[],
+  idempotencyKey: string,
+): Promise<ChangeMemberAffiliationsResult> {
+  const { data } = await http.put(
+    `/members/${memberId}/affiliations`,
+    { memberAffiliationTypes },
+    withIdempotency(idempotencyKey),
+  )
+  return parseResponse(changeAffiliationsResultSchema, data)
+}
+
+/** Vínculos da pessoa que ainda não têm conta, na ordem dos vínculos. */
+export function rolesWithoutAccount(member: Pick<Member, 'memberAffiliationTypes' | 'accounts'>): MemberAffiliationType[] {
+  return member.memberAffiliationTypes.filter((role) => !member.accounts.some((account) => account.role === role))
+}
+
 export async function linkUserToMember(memberId: string, userId: string, idempotencyKey: string): Promise<void> {
   await http.patch(`/members/${memberId}/link-user`, { userId }, withIdempotency(idempotencyKey))
+}
+
+/** Professores ativos (para ofertas e planejamento): todas as páginas de `GET /members`. */
+export async function listAllActiveTeachers(signal?: AbortSignal): Promise<MemberListItem[]> {
+  const items: MemberListItem[] = []
+  let page = 1
+  for (;;) {
+    const result = await listMembers({ page, limit: 100, memberAffiliationType: 'TEACHER', status: 'ACTIVE' }, signal)
+    items.push(...result.data)
+    if (result.data.length === 0 || page * result.meta.limit >= result.meta.total) return items
+    page += 1
+  }
 }

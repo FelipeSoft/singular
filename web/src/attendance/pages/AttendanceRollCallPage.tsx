@@ -17,7 +17,11 @@ import { useToast } from '../../design-system/toast-context'
 import { errorMessage } from '../../design-system/form-errors'
 import { ATTENDANCE_STATUS_META } from '../attendance-labels'
 
-export function AttendanceRollCallPage({ lessonId }: { lessonId: string }) {
+/**
+ * Chamada da aula: registra a frequência dos alunos ainda `PENDING`. Quem já tem frequência
+ * registrada só muda por retificação (com motivo), na guia Registros.
+ */
+export function AttendanceRollCallPage({ lessonId, onOpenRecords }: { lessonId: string; onOpenRecords?: () => void }) {
   const toast = useToast()
   const { keyFor, reset: resetIdempotency } = useIdempotencyKey()
 
@@ -35,11 +39,7 @@ export function AttendanceRollCallPage({ lessonId }: { lessonId: string }) {
       setEntries(res.data)
       const initial: Record<string, EditableAttendanceStatus> = {}
       for (const item of res.data) {
-        if (item.status === 'PRESENT' || item.status === 'ABSENT' || item.status === 'PARTIAL_ABSENCE') {
-          initial[item.memberId] = item.status
-        } else if (item.status === 'PENDING') {
-          initial[item.memberId] = 'PRESENT'
-        }
+        if (item.status === 'PENDING') initial[item.memberId] = 'PRESENT'
       }
       setDraftMarks(initial)
     } catch (err) {
@@ -47,7 +47,7 @@ export function AttendanceRollCallPage({ lessonId }: { lessonId: string }) {
         setLoadError(err instanceof ApiError ? err : new ApiError({ status: 0, code: 'UNEXPECTED_ERROR' }))
       }
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }, [])
 
@@ -59,10 +59,9 @@ export function AttendanceRollCallPage({ lessonId }: { lessonId: string }) {
     return () => controller.abort()
   }, [lessonId, loadLessonEntries])
 
-  const editableEntries = useMemo(
-    () => entries.filter((item) => item.status !== 'EXCUSED_ABSENCE'),
-    [entries],
-  )
+  // A chamada só registra quem ainda está pendente; o backend recusa regravar frequência já registrada.
+  const editableEntries = useMemo(() => entries.filter((item) => item.status === 'PENDING'), [entries])
+  const alreadyRecorded = entries.length > 0 && editableEntries.length === 0
 
   const handleMarkAllPresent = () => {
     resetIdempotency()
@@ -89,7 +88,7 @@ export function AttendanceRollCallPage({ lessonId }: { lessonId: string }) {
       if (item.status === 'EXCUSED_ABSENCE') {
         excused++
       } else {
-        const mark = draftMarks[item.memberId] ?? 'PRESENT'
+        const mark = item.status === 'PENDING' ? (draftMarks[item.memberId] ?? 'PRESENT') : item.status
         if (mark === 'PRESENT') present++
         else if (mark === 'PARTIAL_ABSENCE') partial++
         else absent++
@@ -149,6 +148,9 @@ export function AttendanceRollCallPage({ lessonId }: { lessonId: string }) {
       render: (row) => {
         if (row.status === 'EXCUSED_ABSENCE') {
           return <span className="text-caption text-text-muted">Falta abonada por justificativa aprovada</span>
+        }
+        if (row.status !== 'PENDING') {
+          return <span className="text-caption text-text-muted">Já registrada. Para corrigir, use a guia Registros.</span>
         }
         const selected = draftMarks[row.memberId] ?? 'PRESENT'
         const label = row.student?.fullName ?? 'Aluno não encontrado'
@@ -247,6 +249,19 @@ export function AttendanceRollCallPage({ lessonId }: { lessonId: string }) {
             </div>
           )}
 
+          {alreadyRecorded && (
+            <InfoBox title="Chamada já registrada">
+              <p>Para corrigir a frequência de um aluno, use a guia Registros e informe o motivo da retificação.</p>
+              {onOpenRecords && (
+                <div className="mt-2">
+                  <Button type="button" variant="secondary" onClick={onOpenRecords}>
+                    Abrir Registros
+                  </Button>
+                </div>
+              )}
+            </InfoBox>
+          )}
+
           {submitError && (
             <InfoBox tone="danger" role="alert" title="Não foi possível salvar a chamada">
               <p>{submitError.message}</p>
@@ -276,4 +291,4 @@ export function AttendanceRollCallPage({ lessonId }: { lessonId: string }) {
       )}
     </div>
   )
-}
+}

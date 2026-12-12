@@ -6,3 +6,4 @@ export * from './reactivate-member.service';
 export * from './get-member.service';
 export * from './list-members.service';
 export * from './list-linkable-users.service';
+export * from './change-member-affiliations.service';

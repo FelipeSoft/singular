@@ -1,6 +1,7 @@
 import type { MemberAffiliationType } from './member-affiliation-type';
 
 export interface CreateMemberInput {
+  /** Conta opcional ligada já no cadastro, para o vínculo principal (o primeiro da lista). */
   userId: string | null;
   fullName: string;
   cpf: string;
@@ -17,5 +18,5 @@ export interface CreateMemberInput {
   addressState: string;
   addressZipCode: string;
   addressCountry: string;
-  memberAffiliationType: MemberAffiliationType;
+  memberAffiliationTypes: MemberAffiliationType[];
 }

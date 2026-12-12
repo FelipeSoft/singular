@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { Link2, UserPlus } from 'lucide-react'
 import { z } from 'zod'
-import { linkUserToMember, type MemberListItem } from '../../api/people'
+import { linkUserToMember, rolesWithoutAccount, type MemberAffiliationType, type MemberListItem } from '../../api/people'
 import { createUser, passwordSchema } from '../../api/users'
 import { ApiError } from '../../api/client'
 import { useIdempotencyKey } from '../../api/useIdempotencyKey'
 import { Button } from '../../design-system/Button'
 import { Dialog } from '../../design-system/Dialog'
 import { InfoBox } from '../../design-system/InfoBox'
+import { Select } from '../../design-system/Select'
 import { StatusBadge } from '../../design-system/StatusBadge'
 import { TextField } from '../../design-system/TextField'
 import { apiFieldErrors, errorMessage, zodFieldErrors, type FieldErrors } from '../../design-system/form-errors'
@@ -15,6 +16,7 @@ import { AFFILIATION_LABELS, MEMBER_STATUS } from './labels'
 
 const schema = z
   .object({
+    email: z.string().trim().email('Informe um e-mail válido.').max(255),
     password: passwordSchema,
     confirm: z.string(),
   })
@@ -32,7 +34,14 @@ export function CreateAndLinkAccountDialog({
   onClose(): void
   onDone(): void
 }) {
-  const [values, setValues] = useState({ password: '', confirm: '' })
+  // Uma conta por vínculo (ADR-035): cada conta tem e-mail próprio; a senha pode se repetir.
+  const availableRoles = rolesWithoutAccount(member)
+  const [role, setRole] = useState<MemberAffiliationType | undefined>(availableRoles[0])
+  const [values, setValues] = useState({
+    email: member.accounts.length === 0 ? member.email : '',
+    password: '',
+    confirm: '',
+  })
   const [errors, setErrors] = useState<FieldErrors>({})
   const [failure, setFailure] = useState<string | null>(null)
   const [createdUser, setCreatedUser] = useState<{ userId: string; email: string } | null>(null)
@@ -70,13 +79,14 @@ export function CreateAndLinkAccountDialog({
       setErrors(zodFieldErrors(parsed.error))
       return
     }
+    if (!role) return
 
     setErrors({})
     setBusy(true)
     const payload = {
-      email: member.email,
+      email: parsed.data.email,
       plainPassword: parsed.data.password,
-      role: member.memberAffiliationType,
+      role,
     }
     try {
       const user = await createUser(payload, createIdempotency.keyFor(payload))
@@ -85,14 +95,18 @@ export function CreateAndLinkAccountDialog({
     } catch (error) {
       if (error instanceof ApiError && error.code === 'VALIDATION_ERROR') {
         const fieldErrors = apiFieldErrors(error, {
+          email: 'Informe um e-mail válido.',
           plainPassword: 'A senha não atende à política: 8 a 128 caracteres, com letra e número ou símbolo.',
         })
-        setErrors({ password: fieldErrors.plainPassword ?? '' })
+        setErrors({
+          ...(fieldErrors.email && { email: fieldErrors.email }),
+          ...(fieldErrors.plainPassword && { password: fieldErrors.plainPassword }),
+        })
       } else {
         const detail = errorMessage(error)
         setFailure(
           error instanceof ApiError && error.code === 'IAM_EMAIL_ALREADY_IN_USE'
-            ? `${detail} Se esta conta já existe, escolha “Vincular conta existente”.`
+            ? `${detail} Cada vínculo precisa de um e-mail diferente. Se esta conta já existe, escolha “Vincular conta existente”.`
             : detail,
         )
       }
@@ -115,7 +129,7 @@ export function CreateAndLinkAccountDialog({
       busy={busy}
       onClose={onClose}
       title="Criar conta para esta pessoa"
-      description="Cria uma conta de acesso com o e-mail e o perfil deste cadastro e, em seguida, faz o vínculo."
+      description="Cria uma conta de acesso para um vínculo desta pessoa e, em seguida, faz o vínculo. Cada vínculo tem a própria conta, com e-mail próprio."
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>
@@ -138,7 +152,7 @@ export function CreateAndLinkAccountDialog({
           <p className="text-caption font-medium text-text-muted">Pessoa</p>
           <p className="font-medium">{member.fullName}</p>
           <p className="break-all text-caption text-text-muted">{member.email}</p>
-          <p className="text-caption">{AFFILIATION_LABELS[member.memberAffiliationType]}</p>
+          <p className="text-caption">{member.memberAffiliationTypes.map((type) => AFFILIATION_LABELS[type]).join(', ')}</p>
         </div>
         <div className="flex flex-col items-start gap-2">
           <p className="text-caption font-medium text-text-muted">Cadastro</p>
@@ -155,8 +169,29 @@ export function CreateAndLinkAccountDialog({
         </InfoBox>
       ) : (
         <form id="create-link-account-form" onSubmit={submit} noValidate className="flex flex-col gap-4">
-          <TextField label="E-mail da conta" type="email" value={member.email} readOnly />
-          <TextField label="Perfil da conta" value={AFFILIATION_LABELS[member.memberAffiliationType]} readOnly />
+          {availableRoles.length > 1 ? (
+            <Select
+              label="Vínculo da conta"
+              value={role ?? ''}
+              onChange={(event) => setRole(event.target.value as MemberAffiliationType)}
+              options={availableRoles.map((value) => ({ value, label: AFFILIATION_LABELS[value] }))}
+            />
+          ) : (
+            <TextField label="Vínculo da conta" value={role ? AFFILIATION_LABELS[role] : ''} readOnly />
+          )}
+          <TextField
+            label="E-mail da conta"
+            type="email"
+            autoComplete="off"
+            value={values.email}
+            onChange={set('email')}
+            error={errors.email}
+            hint={
+              member.accounts.length > 0
+                ? `Use um e-mail diferente dos das outras contas desta pessoa. É com ele que ela entrará como ${role ? AFFILIATION_LABELS[role] : 'este vínculo'}.`
+                : 'É com este e-mail que a pessoa entrará no sistema.'
+            }
+          />
           <TextField
             label="Senha inicial"
             revealable

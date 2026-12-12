@@ -204,7 +204,6 @@ describe('HTTP de matrículas', () => {
     expect((await requestLock(id, student, requestEvent.idempotencyKey)).json().lockRequest.status).toBe('PENDING');
     expect(await state(id)).toMatchObject({ status: 'ACTIVE', lockRequestStatus: 'PENDING', lockRequestReason: 'Pausa acadêmica' });
     expect(harness.academicCatalog.classroom(room.classroomGroupId)?.enrolledCount).toBe(1);
-    expect((await action(id, 'lock-request/approve', unlinkedStaff)).statusCode).toBe(403);
     expect((await action(id, 'lock-request/approve', student)).statusCode).toBe(403);
 
     const approvalKey = randomUUID();
@@ -250,8 +249,11 @@ describe('HTTP de matrículas', () => {
     expect((await action(id, 'lock-request/cancel', student)).statusCode).toBe(409);
     expect((await requestLock(id)).statusCode).toBe(200);
     expect((await action(id, 'lock-request/reject', staff, {})).statusCode).toBe(400);
-    expect((await action(id, 'lock-request/reject', staff, { response: 'Parecer' })).json().lockRequest.status).toBe('REJECTED');
-    expect(await state(id)).toMatchObject({ status: 'ACTIVE', lockRequestStatus: 'REJECTED' });
+    // Conta sem pessoa vinculada (ex.: coordenador root) também decide; `decidedById` fica nulo.
+    const rejected = await action(id, 'lock-request/reject', unlinkedStaff, { response: 'Parecer' });
+    expect(rejected.statusCode, rejected.body).toBe(200);
+    expect(rejected.json().lockRequest).toMatchObject({ status: 'REJECTED', decidedById: null });
+    expect(await state(id)).toMatchObject({ status: 'ACTIVE', lockRequestStatus: 'REJECTED', lockRequestDecidedById: null });
     expect((await requestLock(id)).statusCode).toBe(200);
     expect((await action(id, 'lock-request/cancel', student)).json().lockRequest.status).toBe('CANCELED');
     expect((await requestLock(id)).statusCode).toBe(200);

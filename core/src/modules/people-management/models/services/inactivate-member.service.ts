@@ -3,6 +3,7 @@ import type { UserRole } from '../../../identity-access-management/facades/iam-c
 import type { LessonsTeacherScheduleLookup } from '../../../lessons/facades/teacher-schedule-contract';
 import type { TransactionContext } from '../../../../shared/transaction-context';
 import { PeopleManagementDomainError } from '../domain/member-domain-error';
+import { accountOperationKey } from './account-operation-key';
 import { MemberAuditEventType, type MemberRepository } from '../repositories/member-repository';
 
 export interface InactivateMemberInput {
@@ -30,13 +31,13 @@ export class InactivateMemberService implements InactivateMemberUseCase {
         throw PeopleManagementDomainError.idempotencyKeyConflict(input.idempotencyKey);
       }
       const replay = await this.memberRepository.findById(input.memberId);
-      if (replay) return { memberId: replay.memberId, status: 'INACTIVE', iamAccessRevoked: replay.userId !== null };
+      if (replay) return { memberId: replay.memberId, status: 'INACTIVE', iamAccessRevoked: replay.accounts.length > 0 };
     }
 
     const member = await this.memberRepository.findById(input.memberId);
     if (!member) throw PeopleManagementDomainError.notFound(input.memberId);
 
-    if (member.memberAffiliationType === 'TEACHER') {
+    if (member.hasAffiliation('TEACHER')) {
       const lessons = await this.lessonsFacade.hasScheduledLessonsForTeacher({
         memberId: member.memberId,
         correlationId: input.correlationId,
@@ -54,16 +55,17 @@ export class InactivateMemberService implements InactivateMemberUseCase {
     const repository = input.transaction ? this.memberRepository.withTransaction(input.transaction) : this.memberRepository;
 
     let iamAccessRevoked = false;
-    if (member.userId) {
+    // Uma conta por role (2026-12-12): todas as contas da pessoa perdem o acesso.
+    for (const [index, account] of member.accounts.entries()) {
       const result = await this.iamFacade.revokeUserAccessForMember({
-        userId: member.userId,
+        userId: account.userId,
         actorUserId: input.actorUserId,
         actorRole: input.actorRole,
-        idempotencyKey: input.idempotencyKey,
+        idempotencyKey: accountOperationKey(input.idempotencyKey, account.userId, index),
         correlationId: input.correlationId,
         ...(input.transaction && { transaction: input.transaction }),
       });
-      iamAccessRevoked = result.revoked;
+      iamAccessRevoked = iamAccessRevoked || result.revoked;
     }
 
     await repository.save(member, {

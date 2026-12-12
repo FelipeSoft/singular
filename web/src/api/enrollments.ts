@@ -105,3 +105,13 @@ export async function listStudentActiveEnrollmentScopes(page: number, signal?: A
   })
   return parseResponse(enrollmentScopePageSchema, data)
 }
+
+/** Caixa de Entrada: `PATCH /api/v1/enrollments/:enrollmentId/lock-request/approve` (tranca a matrícula). */
+export async function approveEnrollmentLockRequest(enrollmentId: string, response: string | null, idempotencyKey: string) {
+  await http.patch(`/enrollments/${enrollmentId}/lock-request/approve`, { response }, withIdempotency(idempotencyKey))
+}
+
+/** Caixa de Entrada: `PATCH /api/v1/enrollments/:enrollmentId/lock-request/reject` (parecer obrigatório). */
+export async function rejectEnrollmentLockRequest(enrollmentId: string, response: string, idempotencyKey: string) {
+  await http.patch(`/enrollments/${enrollmentId}/lock-request/reject`, { response }, withIdempotency(idempotencyKey))
+}

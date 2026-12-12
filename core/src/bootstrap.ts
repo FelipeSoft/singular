@@ -111,6 +111,7 @@ import type { PeopleManagementEnrollmentContract } from './modules/people-manage
 import type { PeopleManagementMemberLookup } from './modules/people-management/facades/member-lookup-contract';
 import type { PeopleManagementTeacherValidation } from './modules/people-management/facades/teacher-validation-contract';
 import {
+  ChangeMemberAffiliationsService,
   GetMemberService,
   InactivateMemberService,
   LinkUserToMemberService,
@@ -121,8 +122,17 @@ import {
   UpdateMemberDetailsService,
 } from './modules/people-management/models/services';
 import type { AppConfig } from './shared/config';
-import type { DrizzleDatabase } from './shared/drizzle-transaction';
+import { runInTransaction, type DrizzleDatabase } from './shared/drizzle-transaction';
+import type { TransactionRunner } from './shared/transaction-context';
 import { DependencyUnavailableError } from './shared/errors';
+import { registerFileUploadRoutes } from './shared/storage/file-upload.controller';
+import { FileUploadFacade } from './shared/storage/file-upload-facade';
+import { DrizzleFileUploadRepository } from './shared/storage/file-upload-repository';
+import {
+  S3ObjectStorageFacade,
+  UnavailableObjectStorageFacade,
+  type ObjectStorageFacade,
+} from './shared/storage/object-storage-facade';
 import { createAuthenticator } from './shared/http/auth';
 
 export interface EnrollmentDependencies {
@@ -151,6 +161,8 @@ export interface BootstrapDependencies {
   fileUpload?: FileUploadConsumerContract;
   lessonFileUpload?: FileUploadLessonConsumerContract;
   objectStorage?: ObjectStorageLessonConsumerContract;
+  /** Porta do S3; por padrão usa `S3ObjectStorageFacade` quando `S3_BUCKET` está configurado. */
+  objectStorageFacade?: ObjectStorageFacade;
 }
 
 export interface Application {
@@ -174,6 +186,7 @@ export interface Application {
     reactivateMember: ReactivateMemberService;
     getMember: GetMemberService;
     listMembers: ListMembersService;
+    changeMemberAffiliations: ChangeMemberAffiliationsService;
     tokenVerifier: AccessTokenVerifier;
     cookieName: string;
   };
@@ -181,6 +194,8 @@ export interface Application {
   attendanceTrackingFacade: AttendanceTrackingFacade;
   /** Facade pública de leitura do Attendance Tracking (para Enrollments e Reports). */
   attendanceQueryFacade: AttendanceQueryFacade;
+  /** Reservas de upload compartilhadas (spec 01 §4.8.5); o job de limpeza chama `purgeExpiredUploads`. */
+  fileUploadFacade: FileUploadFacade;
 }
 
 /**
@@ -262,6 +277,8 @@ export async function bootstrap(
     peopleManagementLookup,
   );
 
+  // Multi-vínculo (2026-12-12): vínculos da pessoa + revogação das contas desligadas na mesma transação.
+  const peopleTransactions: TransactionRunner = (work) => runInTransaction(db, work);
   const registerMember = new RegisterMemberService(
     memberRepository,
     peopleQueryFacade,
@@ -270,6 +287,12 @@ export async function bootstrap(
   const linkUserToMember = new LinkUserToMemberService(
     memberRepository,
     iamFacade,
+  );
+  const changeMemberAffiliations = new ChangeMemberAffiliationsService(
+    memberRepository,
+    iamFacade,
+    lessonsPeople,
+    peopleTransactions,
   );
   const listLinkableUsers = new ListLinkableUsersService(memberRepository, iamFacade);
   const updateMemberDetails = new UpdateMemberDetailsService(
@@ -295,9 +318,19 @@ export async function bootstrap(
   const attendanceEnrollmentsFacade = deps.enrollments ?? enrollmentsFacade;
   const attendanceAcademicCatalogFacade: AcademicCatalogContract =
     deps.academicCatalog ?? academicCatalogFacade;
+  // --- Upload de arquivos (spec 01 §4.8, ADR-024/025/026) ---
+  const objectStorageFacade: ObjectStorageFacade =
+    deps.objectStorageFacade ?? (config.s3 ? new S3ObjectStorageFacade(config.s3) : new UnavailableObjectStorageFacade());
+  if (objectStorageFacade instanceof S3ObjectStorageFacade && config.nodeEnv !== 'production') {
+    // Em desenvolvimento o bucket do MinIO é criado na primeira subida; falha aqui não derruba a API.
+    await objectStorageFacade.ensureBucket().catch((error: unknown) => {
+      deps.logger.warn({ err: error }, 'object storage bucket check failed');
+    });
+  }
+  const sharedFileUploadFacade = new FileUploadFacade(new DrizzleFileUploadRepository(db), objectStorageFacade);
   const fileUploadFacade: FileUploadConsumerContract = deps.fileUpload ?? {
-    async consumeUpload() {
-      throw new DependencyUnavailableError('File Upload');
+    async consumeUpload(input, transaction) {
+      await sharedFileUploadFacade.consumeUpload({ ...input, ...(transaction ? { transaction } : {}) });
     },
   };
 
@@ -409,22 +442,8 @@ export async function bootstrap(
   const listClassroomGroups = new ListClassroomGroupsService(classroomGroupRepository);
   const getClassroomGroup = new GetClassroomGroupService(classroomGroupRepository);
 
-  const lessonFileUpload: FileUploadLessonConsumerContract = deps.lessonFileUpload ?? {
-    async consumeUpload() {
-      throw new DependencyUnavailableError('File Upload');
-    },
-    async releaseFile() {
-      throw new DependencyUnavailableError('File Upload');
-    },
-    async findAttachedFiles() {
-      throw new DependencyUnavailableError('File Upload');
-    },
-  };
-  const objectStorage: ObjectStorageLessonConsumerContract = deps.objectStorage ?? {
-    async createDownloadUrl() {
-      throw new DependencyUnavailableError('Object Storage');
-    },
-  };
+  const lessonFileUpload: FileUploadLessonConsumerContract = deps.lessonFileUpload ?? sharedFileUploadFacade;
+  const objectStorage: ObjectStorageLessonConsumerContract = deps.objectStorage ?? objectStorageFacade;
   const lessonsControllerDeps = {
     scheduleLesson: new ScheduleLessonService(
       lessonRepository,
@@ -460,6 +479,11 @@ export async function bootstrap(
 
   const app = await buildApp({
     logger: deps.logger,
+    fileUploads: {
+      tokenVerifier,
+      cookieName: config.cookie.name,
+      fileUploadFacade: sharedFileUploadFacade,
+    },
     corsOrigins: config.corsOrigins,
     healthCheck: async () => {
       await db.execute(sql`select 1`);
@@ -532,6 +556,7 @@ export async function bootstrap(
       reactivateMember,
       getMember,
       listMembers,
+      changeMemberAffiliations,
       tokenVerifier,
       cookieName: config.cookie.name,
     },
@@ -578,6 +603,7 @@ export async function bootstrap(
     enrollmentServices,
     attendanceTrackingFacade,
     attendanceQueryFacade,
+    fileUploadFacade: sharedFileUploadFacade,
     people: {
       registerMember,
       linkUserToMember,
@@ -586,8 +612,9 @@ export async function bootstrap(
       reactivateMember,
       getMember,
       listMembers,
+      changeMemberAffiliations,
       tokenVerifier,
       cookieName: config.cookie.name,
     },
   };
-}
+}

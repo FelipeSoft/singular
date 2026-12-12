@@ -12,6 +12,8 @@ export interface ConsumeFileUploadInput {
   fileId: string;
   purpose: 'ABSENCE_JUSTIFICATION';
   actorUserId: string;
+  /** Perfil do usuário, usado se a reserva tiver vencido e for preciso criar outra (`410`). */
+  actorRole: 'STUDENT' | 'ADMINISTRATIVE_STAFF' | 'COORDINATOR';
   correlationId: string;
 }
 
@@ -134,6 +136,7 @@ export class RequestAbsenceJustificationService {
             fileId: normalizedFileId,
             purpose: 'ABSENCE_JUSTIFICATION',
             actorUserId: input.actorUserId,
+            actorRole: input.actorRole,
             correlationId: input.correlationId,
           },
           tx,
@@ -145,4 +148,4 @@ export class RequestAbsenceJustificationService {
 
     return justification.toSnapshot();
   }
-}
+}

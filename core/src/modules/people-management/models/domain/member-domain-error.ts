@@ -97,6 +97,15 @@ export class PeopleManagementDomainError extends Error {
     );
   }
 
+  static invalidAffiliationChange(details: string): PeopleManagementDomainError {
+    return new PeopleManagementDomainError(
+      'MEMBER_INVALID_AFFILIATION_CHANGE',
+      'Invalid affiliation change',
+      422,
+      details,
+    );
+  }
+
   static cpfImmutable(): PeopleManagementDomainError {
     return new PeopleManagementDomainError(
       'MEMBER_CPF_IMMUTABLE',

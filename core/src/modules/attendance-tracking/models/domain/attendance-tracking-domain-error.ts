@@ -1,6 +1,7 @@
 export type AttendanceTrackingDomainErrorCode =
   | 'ATTENDANCE_NOT_FOUND'
   | 'ABSENCE_JUSTIFICATION_NOT_FOUND'
+  | 'ABSENCE_JUSTIFICATION_FILE_NOT_FOUND'
   | 'ATTENDANCE_LESSON_NOT_TAUGHT'
   | 'ATTENDANCE_INVALID_TRANSITION'
   | 'ATTENDANCE_PENDING_JUSTIFICATION_EXISTS'
@@ -47,6 +48,15 @@ export class AttendanceTrackingDomainError extends Error {
       code: 'ABSENCE_JUSTIFICATION_NOT_FOUND',
       title: 'Absence justification not found',
       details: `Absence justification '${absenceJustificationId}' was not found.`,
+      statusCode: 404,
+    });
+  }
+
+  public static justificationFileNotFound(absenceJustificationId: string): AttendanceTrackingDomainError {
+    return new AttendanceTrackingDomainError({
+      code: 'ABSENCE_JUSTIFICATION_FILE_NOT_FOUND',
+      title: 'Justification file not found',
+      details: `Absence justification '${absenceJustificationId}' has no attached file.`,
       statusCode: 404,
     });
   }
@@ -122,4 +132,4 @@ export class AttendanceTrackingDomainError extends Error {
       statusCode: 422,
     });
   }
-}
+}

@@ -70,9 +70,12 @@ export class UpdateMemberDetailsService implements UpdateMemberDetailsUseCase {
       idempotencyKey: input.idempotencyKey,
     });
 
-    if (syncEmailWithIam && input.email && member.userId && member.email !== previousEmail) {
+    // Uma conta por role (2026-12-12): cada conta tem e-mail próprio; a sincronização vale só para a conta
+    // do vínculo principal.
+    const primaryAccount = member.accountFor(member.primaryAffiliationType);
+    if (syncEmailWithIam && input.email && primaryAccount && member.email !== previousEmail) {
       await this.iamFacade.syncMemberEmail({
-        userId: member.userId,
+        userId: primaryAccount.userId,
         newEmail: member.email,
         actorUserId: input.actorUserId,
         actorRole: input.actorRole,

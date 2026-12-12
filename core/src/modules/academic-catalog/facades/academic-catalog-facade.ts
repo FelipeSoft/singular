@@ -53,6 +53,13 @@ export class AcademicCatalogFacade implements AcademicCatalogContract {
     input: ValidateEnrollmentSelectionInput,
   ): Promise<ValidateEnrollmentSelectionOutput> {
     const reasons: string[] = [];
+    const issues: Array<{ field: string; message: string }> = [];
+    // Cada motivo também vira uma entrada estruturada, para que o cliente consiga
+    // explicar ao usuário qual disciplina falhou e por quê.
+    const fail = (field: string, message: string): void => {
+      reasons.push(message);
+      issues.push({ field, message });
+    };
 
     const [course, group] = await Promise.all([
       this.courseRepository.findById(input.courseId),
@@ -60,28 +67,28 @@ export class AcademicCatalogFacade implements AcademicCatalogContract {
     ]);
 
     if (!course) {
-      reasons.push(`Course ${input.courseId} not found`);
+      fail('courseId', `Course ${input.courseId} not found`);
     } else if (course.status !== 'ACTIVE') {
-      reasons.push(`Course ${input.courseId} is not ACTIVE`);
+      fail('courseId.status', `Course ${input.courseId} is not ACTIVE`);
     }
 
     let availableSeats = 0;
     let classroomVersion = 0;
 
     if (!group) {
-      reasons.push(`Classroom group ${input.classroomGroupId} not found`);
+      fail('classroomGroupId', `Classroom group ${input.classroomGroupId} not found`);
     } else {
       availableSeats = group.availableSeats;
       classroomVersion = group.version;
 
       if (group.courseId !== input.courseId) {
-        reasons.push(`Classroom group ${input.classroomGroupId} does not belong to course ${input.courseId}`);
+        fail('classroomGroupId.courseId', `Classroom group ${input.classroomGroupId} does not belong to course ${input.courseId}`);
       }
       if (group.status !== 'OPEN') {
-        reasons.push(`Classroom group ${input.classroomGroupId} is not OPEN (status: ${group.status})`);
+        fail('classroomGroupId.status', `Classroom group ${input.classroomGroupId} is not OPEN (status: ${group.status})`);
       }
       if (group.availableSeats <= 0) {
-        reasons.push(`Classroom group ${input.classroomGroupId} has insufficient available seats`);
+        fail('classroomGroupId.availableSeats', `Classroom group ${input.classroomGroupId} has insufficient available seats`);
       }
     }
 
@@ -104,7 +111,7 @@ export class AcademicCatalogFacade implements AcademicCatalogContract {
     for (const subjectId of input.subjectIds) {
       const offering = offeredBySubjectId.get(subjectId);
       if (!offering) {
-        reasons.push(`Subject ${subjectId} is not offered in classroom group ${input.classroomGroupId}`);
+        fail(`subjectIds.${subjectId}.offering`, `Subject ${subjectId} is not offered in classroom group ${input.classroomGroupId}`);
         continue;
       }
 
@@ -112,13 +119,14 @@ export class AcademicCatalogFacade implements AcademicCatalogContract {
       const prerequisites = subject?.prerequisiteSubjectIds ?? [];
       for (const prereqId of prerequisites) {
         if (!completedSet.has(prereqId)) {
-          reasons.push(`Prerequisite ${prereqId} not completed for subject ${subjectId}`);
+          fail(`subjectIds.${subjectId}.prerequisites.${prereqId}`, `Prerequisite ${prereqId} not completed for subject ${subjectId}`);
         }
       }
 
       for (const occupiedSlot of selectedSlots) {
         if (doScheduleSlotsOverlap(occupiedSlot, offering.scheduleSlot)) {
-          reasons.push(
+          fail(
+            `subjectIds.${subjectId}.scheduleSlot`,
             `Schedule conflict detected for subject ${subjectId} on slot ${offering.scheduleSlot}`,
           );
           break;
@@ -142,6 +150,7 @@ export class AcademicCatalogFacade implements AcademicCatalogContract {
               ? 'UNAVAILABLE'
               : 'INVALID_SUBJECTS',
       reasons,
+      issues,
     };
   }
 
@@ -470,4 +479,4 @@ function compareOccupancyOrder(a: ClassroomGroupProps, b: ClassroomGroupProps): 
   return a.classroomGroupId.localeCompare(b.classroomGroupId);
 }
 
-export { withTransaction };
+export { withTransaction };

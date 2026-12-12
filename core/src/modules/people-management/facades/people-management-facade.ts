@@ -6,7 +6,8 @@ export interface MemberSummary {
   userId: string | null;
   fullName: string;
   status: MemberProps['status'];
-  role: MemberProps['memberAffiliationType'];
+  /** Vínculos da pessoa (multi-vínculo, 2026-12-12). */
+  roles: MemberProps['memberAffiliationTypes'];
 }
 export interface ValidateMemberForEnrollmentInput { memberId: string; requiredRole: 'STUDENT'; correlationId: string }
 export interface ValidateMemberForEnrollmentOutput { exists: boolean; isActive: boolean; hasRequiredRole: boolean; member: MemberSummary | null }
@@ -15,16 +16,23 @@ export interface ValidateStudentMembershipOutput { isValid: boolean; resolvedMem
 export interface ValidateTeacherForAssignmentInput { teacherId: string; correlationId: string }
 export interface ValidateTeacherForAssignmentOutput { exists: boolean; isActive: boolean; isTeacher: boolean; member: MemberSummary | null }
 export interface ValidateRequesterScopeInput { requesterUserId: string; requesterMemberId?: string | null; allowedRoles: ('STUDENT' | 'TEACHER' | 'COORDINATOR' | 'ADMINISTRATIVE_STAFF')[]; correlationId: string }
-export interface ValidateRequesterScopeOutput { isAuthorized: boolean; resolvedMemberId: string | null; role: MemberProps['memberAffiliationType'] | null; reason: string | null }
-export interface GetMembersForReportInput { memberIds?: string[]; memberAffiliationType?: MemberProps['memberAffiliationType'] | null; status?: MemberProps['status'] | null; requestedByMemberId: string; correlationId: string }
+export interface ValidateRequesterScopeOutput { isAuthorized: boolean; resolvedMemberId: string | null; roles: MemberProps['memberAffiliationTypes']; reason: string | null }
+export interface GetMembersForReportInput { memberIds?: string[]; memberAffiliationType?: MemberProps['memberAffiliationTypes'][number] | null; status?: MemberProps['status'] | null; requestedByMemberId: string; correlationId: string }
 export interface GetMembersForReportOutput { members: MemberProps[]; totalCount: number }
 export interface GetMemberContactsInput { memberIds: string[]; correlationId: string }
 export interface MemberContact { memberId: string; fullName: string; email: string; phone: string }
 export interface GetMemberContactsOutput { contacts: MemberContact[] }
 
-function summary(props: MemberProps): MemberSummary {
-  return { memberId: props.memberId, userId: props.userId, fullName: props.fullName, status: props.status, role: props.memberAffiliationType };
+/**
+ * `userId` do resumo = conta ligada ao vínculo em questão (uma conta por role, 2026-12-12): a conta usada
+ * no login em `findMemberByUserId`, a conta de professor em `validateTeacherForAssignment` etc.
+ */
+function summary(props: MemberProps, userId: string | null): MemberSummary {
+  return { memberId: props.memberId, userId, fullName: props.fullName, status: props.status, roles: [...props.memberAffiliationTypes] };
 }
+
+const accountOf = (props: MemberProps, role: MemberProps['memberAffiliationTypes'][number]): string | null =>
+  props.accounts.find((account) => account.role === role)?.userId ?? null;
 
 function formatPhone(country: string, area: string, number: string): string {
   if (number.length === 9) return `+${country} (${area}) ${number[0]} ${number.slice(1, 5)}-${number.slice(5)}`;
@@ -39,7 +47,7 @@ export class PeopleManagementFacade {
     const member = await this.memberRepository.findById(input.memberId);
     if (!member) return { exists: false, isActive: false, hasRequiredRole: false, member: null };
     const props = member.toSnapshot();
-    return { exists: true, isActive: props.status === 'ACTIVE', hasRequiredRole: props.memberAffiliationType === 'STUDENT', member: summary(props) };
+    return { exists: true, isActive: props.status === 'ACTIVE', hasRequiredRole: props.memberAffiliationTypes.includes('STUDENT'), member: summary(props, accountOf(props, 'STUDENT')) };
   }
 
   async validateStudentMembership(input: ValidateStudentMembershipInput): Promise<ValidateStudentMembershipOutput> {
@@ -53,7 +61,7 @@ export class PeopleManagementFacade {
       actorByUser.memberId === actor.memberId &&
       actor.memberId === target.memberId &&
       target.status === 'ACTIVE' &&
-      target.memberAffiliationType === 'STUDENT';
+      target.hasAffiliation('STUDENT');
     return { isValid, resolvedMemberId: isValid ? actor.memberId : null };
   }
 
@@ -61,12 +69,12 @@ export class PeopleManagementFacade {
     const member = await this.memberRepository.findById(input.teacherId);
     if (!member) return { exists: false, isActive: false, isTeacher: false, member: null };
     const props = member.toSnapshot();
-    return { exists: true, isActive: props.status === 'ACTIVE', isTeacher: props.memberAffiliationType === 'TEACHER', member: summary(props) };
+    return { exists: true, isActive: props.status === 'ACTIVE', isTeacher: props.memberAffiliationTypes.includes('TEACHER'), member: summary(props, accountOf(props, 'TEACHER')) };
   }
 
   async findMemberByUserId(userId: string, _correlationId: string): Promise<MemberSummary | null> {
     const member = await this.memberRepository.findByUserId(userId);
-    return member ? summary(member.toSnapshot()) : null;
+    return member ? summary(member.toSnapshot(), userId) : null;
   }
 
   async findLinkedUserIds(userIds: string[], _correlationId: string): Promise<string[]> {
@@ -74,12 +82,12 @@ export class PeopleManagementFacade {
   }
 
   async validateRequesterScope(input: ValidateRequesterScopeInput): Promise<ValidateRequesterScopeOutput> {
-    if (!input.requesterMemberId) return { isAuthorized: false, resolvedMemberId: null, role: null, reason: 'Member is not linked to the requester' };
+    if (!input.requesterMemberId) return { isAuthorized: false, resolvedMemberId: null, roles: [], reason: 'Member is not linked to the requester' };
     const member = await this.memberRepository.findById(input.requesterMemberId);
-    if (!member) return { isAuthorized: false, resolvedMemberId: null, role: null, reason: 'Member not found' };
+    if (!member) return { isAuthorized: false, resolvedMemberId: null, roles: [], reason: 'Member not found' };
     const props = member.toSnapshot();
-    const isAuthorized = props.status === 'ACTIVE' && input.allowedRoles.includes(props.memberAffiliationType);
-    return { isAuthorized, resolvedMemberId: props.memberId, role: props.memberAffiliationType, reason: isAuthorized ? null : 'Member status or role is not authorized' };
+    const isAuthorized = props.status === 'ACTIVE' && props.memberAffiliationTypes.some((type) => input.allowedRoles.includes(type));
+    return { isAuthorized, resolvedMemberId: props.memberId, roles: [...props.memberAffiliationTypes], reason: isAuthorized ? null : 'Member status or role is not authorized' };
   }
 
   async getMembersForReport(input: GetMembersForReportInput): Promise<GetMembersForReportOutput> {

@@ -422,7 +422,7 @@ export async function createHttpHarness(database: TestDatabase, config: AppConfi
         addressState: 'SP',
         addressZipCode: '13800000',
         addressCountry: 'Brasil',
-        memberAffiliationType: affiliation ?? MemberAffiliationType.STUDENT,
+        memberAffiliationTypes: [affiliation ?? MemberAffiliationType.STUDENT],
       });
       const key = randomUUID();
       await memberRepository.create(member, key, {

@@ -56,7 +56,7 @@ export class StubPeopleManagementTeacherValidation implements PeopleManagementTe
     }
 
     const isActive = found.status === 'ACTIVE';
-    const isTeacher = found.role === 'TEACHER';
+    const isTeacher = found.roles.includes('TEACHER');
 
     return {
       exists: true,
@@ -65,4 +65,4 @@ export class StubPeopleManagementTeacherValidation implements PeopleManagementTe
       member: { ...found },
     };
   }
-}
+}

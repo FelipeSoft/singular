@@ -54,8 +54,12 @@ export class EnrollmentsDomainError extends Error {
       `Classroom group ${classroomGroupId} or its course is unavailable for enrollment.`);
   }
 
-  static subjectsValidationFailed(reasons: string[]): EnrollmentsDomainError {
-    return new EnrollmentsDomainError('ENROLLMENT_SUBJECTS_VALIDATION_FAILED', 'Subjects validation failed', 422, reasons.join(' '));
+  static subjectsValidationFailed(
+    reasons: string[],
+    validation: ReadonlyArray<{ field: string; message: string }> = [],
+  ): EnrollmentsDomainError {
+    return new EnrollmentsDomainError('ENROLLMENT_SUBJECTS_VALIDATION_FAILED', 'Subjects validation failed', 422,
+      reasons.join(' '), validation);
   }
 
   static closurePrerequisitesNotMet(reasons: string[]): EnrollmentsDomainError {

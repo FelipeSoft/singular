@@ -2,6 +2,7 @@ import type { TransactionContext } from '../../../../shared/transaction-context'
 import type { Member } from '../domain/member';
 import type { MemberAffiliationType } from '../domain/member-affiliation-type';
 import type { MemberStatus } from '../domain/member-status';
+import type { MemberAccount } from '../domain/member-props';
 
 export const MemberAuditEventType = {
   MEMBER_CREATED: 'MemberCreated',
@@ -9,6 +10,7 @@ export const MemberAuditEventType = {
   MEMBER_INACTIVATED: 'MemberInactivated',
   MEMBER_REACTIVATED: 'MemberReactivated',
   MEMBER_USER_LINKED: 'MemberUserLinked',
+  MEMBER_AFFILIATIONS_CHANGED: 'MemberAffiliationsChanged',
 } as const;
 
 export type MemberAuditEventType = (typeof MemberAuditEventType)[keyof typeof MemberAuditEventType];
@@ -26,6 +28,7 @@ export interface MemberAuditMetadata {
 export interface MemberPageCriteria {
   page: number;
   limit: number;
+  /** Pessoas que têm este vínculo entre os seus. */
   memberAffiliationType?: MemberAffiliationType;
   status?: MemberStatus;
   search?: string;
@@ -34,7 +37,8 @@ export interface MemberPageCriteria {
 
 export interface MemberSummaryRow {
   memberId: string;
-  userId: string | null;
+  /** Contas ligadas (uma por vínculo). */
+  accounts: MemberAccount[];
   fullName: string;
   cpf: string;
   cnpj: string | null;
@@ -44,7 +48,7 @@ export interface MemberSummaryRow {
   email: string;
   addressCity: string;
   addressState: string;
-  memberAffiliationType: MemberAffiliationType;
+  memberAffiliationTypes: MemberAffiliationType[];
   status: MemberStatus;
   createdAt: Date;
   updatedAt: Date;

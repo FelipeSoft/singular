@@ -9,3 +9,6 @@ declare const transactionBrand: unique symbol;
 export interface TransactionContext {
   readonly [transactionBrand]: 'TransactionContext';
 }
+
+/** Abre uma transação nova e entrega o handle opaco (implementado por `runInTransaction` no Drizzle). */
+export type TransactionRunner = <T>(work: (transaction: TransactionContext) => Promise<T>) => Promise<T>;

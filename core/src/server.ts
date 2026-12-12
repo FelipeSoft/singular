@@ -14,14 +14,28 @@ async function main(): Promise<void> {
   );
   const db = drizzle(pool);
 
-  const { app } = await bootstrap({
+  const { app, fileUploadFacade } = await bootstrap({
     config,
     db,
     logger,
   });
 
+  // Limpeza de reservas de upload vencidas e arquivos liberados (spec 01 §4.8.5).
+  const purgeTimer = config.s3
+    ? setInterval(() => {
+        fileUploadFacade
+          .purgeExpiredUploads({ correlationId: "file-upload-purge" })
+          .then(({ purged, failed }) => {
+            if (purged > 0 || failed > 0) logger.info({ purged, failed }, "file uploads purged");
+          })
+          .catch((error: unknown) => logger.warn({ err: error }, "file upload purge failed"));
+      }, 5 * 60 * 1000)
+    : null;
+  purgeTimer?.unref();
+
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, "shutting down");
+    if (purgeTimer) clearInterval(purgeTimer);
     await app.close();
     await pool.end();
     process.exit(0);

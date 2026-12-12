@@ -118,6 +118,8 @@ export class DrizzleORMClassroomGroupRepository implements ClassroomGroupReposit
     const filters: SQL[] = [
       eq(classroomGroups.academicTerm, academicTerm.trim()),
       eq(classroomSubjectOfferings.teacherId, teacherId),
+      // Turmas canceladas ou encerradas não ocupam mais o horário do professor.
+      inArray(classroomGroups.status, ['OPEN', 'IN_PROGRESS']),
     ];
     if (excludeClassroomGroupId && UUID_PATTERN.test(excludeClassroomGroupId)) {
       filters.push(ne(classroomGroups.classroomGroupId, excludeClassroomGroupId));

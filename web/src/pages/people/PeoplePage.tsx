@@ -4,6 +4,7 @@ import { Ban, Link2, Pencil, RotateCcw, UserPlus } from 'lucide-react'
 import { z } from 'zod'
 import { ApiError } from '../../api/client'
 import {
+  changeMemberAffiliations,
   getMember,
   inactivateMember,
   listMembers,
@@ -11,9 +12,11 @@ import {
   memberStatusSchema,
   reactivateMember,
   registerMember,
+  rolesWithoutAccount,
   updateMember,
   type ListMembersQuery,
   type Member,
+  type MemberAffiliationType,
   type MemberListItem,
   type RegisterMemberInput,
   type UpdateMemberInput,
@@ -63,7 +66,7 @@ const EMPTY_FORM = {
   fullName: '',
   cpf: '',
   cnpj: '',
-  memberAffiliationType: 'STUDENT' as const,
+  memberAffiliationTypes: ['STUDENT'] as MemberAffiliationType[],
   phoneCountryCode: '55',
   phoneAreaCode: '',
   phoneNumber: '',
@@ -82,7 +85,7 @@ const memberFormSchema = z.object({
   fullName: z.string().trim().min(3, 'Informe ao menos 3 caracteres.').max(150, 'Use no máximo 150 caracteres.'),
   cpf: z.string().regex(/^\d{11}$/, 'Informe os 11 dígitos do CPF.'),
   cnpj: z.string().refine((value) => !value || /^\d{14}$/.test(value), 'Informe os 14 dígitos do CNPJ ou deixe o campo vazio.'),
-  memberAffiliationType: memberAffiliationTypeSchema,
+  memberAffiliationTypes: z.array(memberAffiliationTypeSchema).min(1, 'Selecione ao menos um vínculo.'),
   phoneCountryCode: z.string().trim().min(1, 'Informe o código do país.').max(5),
   phoneAreaCode: z.string().trim().min(1, 'Informe o DDD.').max(5),
   phoneNumber: z.string().trim().min(1, 'Informe o telefone.').max(15),
@@ -115,7 +118,17 @@ const API_FIELD_MESSAGES: Record<string, string> = {
   addressState: 'Informe o estado.',
   addressZipCode: 'Informe o CEP.',
   addressCountry: 'Informe o país.',
-  memberAffiliationType: 'Selecione um vínculo válido.',
+  memberAffiliationTypes: 'Selecione ao menos um vínculo válido.',
+}
+
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value, index) => value === b[index])
+
+const affiliationList = (types: readonly MemberAffiliationType[]) => types.map((type) => AFFILIATION_LABELS[type]).join(', ')
+
+function accountSummary(member: Pick<MemberListItem, 'accounts' | 'memberAffiliationTypes'>): string {
+  if (member.accounts.length === 0) return 'Sem conta'
+  if (member.accounts.length >= member.memberAffiliationTypes.length) return member.accounts.length > 1 ? 'Com contas' : 'Com conta'
+  return `${member.accounts.length} de ${member.memberAffiliationTypes.length} contas`
 }
 
 function toFormValues(member: Member): MemberFormValues {
@@ -123,7 +136,7 @@ function toFormValues(member: Member): MemberFormValues {
     fullName: member.fullName,
     cpf: member.cpf,
     cnpj: member.cnpj ?? '',
-    memberAffiliationType: member.memberAffiliationType,
+    memberAffiliationTypes: [...member.memberAffiliationTypes],
     phoneCountryCode: member.phoneCountryCode,
     phoneAreaCode: member.phoneAreaCode,
     phoneNumber: member.phoneNumber,
@@ -211,8 +224,16 @@ export function PeoplePage() {
     { key: 'cpf', header: 'CPF', render: (member) => member.cpf ?? '—' },
     { key: 'email', header: 'E-mail', render: (member) => <span className="break-all">{member.email}</span> },
     { key: 'phone', header: 'Telefone', render: formatPhone },
-    { key: 'affiliation', header: 'Vínculo', render: (member) => AFFILIATION_LABELS[member.memberAffiliationType] },
-    { key: 'account', header: 'Conta', render: (member) => member.userId ? 'Com conta' : 'Sem conta' },
+    { key: 'affiliation', header: 'Vínculos', render: (member) => affiliationList(member.memberAffiliationTypes) },
+    {
+      key: 'account',
+      header: 'Contas',
+      render: (member) => (
+        <span title={member.accounts.map((account) => AFFILIATION_LABELS[account.role]).join(', ') || undefined}>
+          {accountSummary(member)}
+        </span>
+      ),
+    },
     { key: 'status', header: 'Status', render: (member) => <StatusBadge {...MEMBER_STATUS[member.status]} /> },
     {
       key: 'actions',
@@ -220,7 +241,9 @@ export function PeoplePage() {
       className: 'whitespace-nowrap text-right',
       render: (member) => (
         <div className="flex justify-end gap-1">
-          {!member.userId && member.status === 'ACTIVE' && canManageRole(currentUser.role, member.memberAffiliationType) && (
+          {rolesWithoutAccount(member).length > 0 &&
+            member.status === 'ACTIVE' &&
+            member.memberAffiliationTypes.every((type) => canManageRole(currentUser.role, type)) && (
             <>
               <Button
                 variant="ghost"
@@ -393,7 +416,10 @@ function MemberFormDialog({ memberId, onClose, onDone }: {
   onClose(): void
   onDone(message: string): void
 }) {
+  const currentUser = useCurrentUser()
   const idempotency = useIdempotencyKey()
+  const affiliationsIdempotency = useIdempotencyKey()
+  const [loadedMember, setLoadedMember] = useState<Member | null>(null)
   const [values, setValues] = useState<MemberFormValues>(EMPTY_FORM)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState<ApiError | null>(null)
@@ -407,7 +433,10 @@ function MemberFormDialog({ memberId, onClose, onDone }: {
 
     const controller = new AbortController()
     getMember(memberId, controller.signal)
-      .then((member) => setValues(toFormValues(member)))
+      .then((member) => {
+        setLoadedMember(member)
+        setValues(toFormValues(member))
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         setLoadError(error instanceof ApiError ? error : new ApiError({ status: 0, code: 'UNEXPECTED_ERROR' }))
@@ -427,6 +456,19 @@ function MemberFormDialog({ memberId, onClose, onDone }: {
       return next
     })
   }
+
+  const setAffiliations = (next: MemberAffiliationType[]) => {
+    setValues((current) => ({ ...current, memberAffiliationTypes: next }))
+    setErrors((current) => {
+      const copy = { ...current }
+      delete copy.memberAffiliationTypes
+      return copy
+    })
+  }
+
+  const accountsToRevoke = loadedMember
+    ? loadedMember.accounts.filter((account) => !values.memberAffiliationTypes.includes(account.role))
+    : []
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -459,6 +501,19 @@ function MemberFormDialog({ memberId, onClose, onDone }: {
           addressCountry: form.addressCountry,
         }
         await updateMember(memberId, payload, idempotency.keyFor({ memberId, payload }))
+        const affiliationsChanged = loadedMember !== null && !sameList(loadedMember.memberAffiliationTypes, form.memberAffiliationTypes)
+        if (affiliationsChanged) {
+          const types = form.memberAffiliationTypes
+          const result = await changeMemberAffiliations(memberId, types, affiliationsIdempotency.keyFor({ memberId, types }))
+          affiliationsIdempotency.reset()
+          idempotency.reset()
+          onDone(
+            result.revokedUserIds.length > 0
+              ? `Cadastro atualizado. ${result.revokedUserIds.length === 1 ? '1 conta foi desvinculada e bloqueada' : `${result.revokedUserIds.length} contas foram desvinculadas e bloqueadas`}.`
+              : 'Cadastro e vínculos da pessoa atualizados.',
+          )
+          return
+        }
         idempotency.reset()
         onDone('Cadastro da pessoa atualizado.')
       } else {
@@ -478,7 +533,7 @@ function MemberFormDialog({ memberId, onClose, onDone }: {
           addressState: form.addressState,
           addressZipCode: form.addressZipCode,
           addressCountry: form.addressCountry,
-          memberAffiliationType: form.memberAffiliationType,
+          memberAffiliationTypes: form.memberAffiliationTypes,
         }
         await registerMember(payload, idempotency.keyFor(payload))
         idempotency.reset()
@@ -511,7 +566,11 @@ function MemberFormDialog({ memberId, onClose, onDone }: {
       busy={submitting}
       onClose={onClose}
       title={memberId ? 'Editar cadastro da pessoa' : 'Cadastrar pessoa'}
-      description={memberId ? 'Atualize os dados cadastrais. O CPF e o vínculo não podem ser alterados.' : 'Preencha os dados cadastrais da pessoa.'}
+      description={
+        memberId
+          ? 'Atualize os dados cadastrais e os vínculos. O CPF não pode ser alterado.'
+          : 'Preencha os dados cadastrais da pessoa. Ela pode ter mais de um vínculo, por exemplo professor e aluno.'
+      }
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
@@ -562,16 +621,21 @@ function MemberFormDialog({ memberId, onClose, onDone }: {
               maxLength={11}
               inputMode="numeric"
             />
-            {memberId ? (
-              <TextField label="Vínculo" value={AFFILIATION_LABELS[values.memberAffiliationType]} readOnly />
-            ) : (
-              <Select
-                label="Vínculo"
-                value={values.memberAffiliationType}
-                onChange={change('memberAffiliationType')}
-                error={errors.memberAffiliationType}
-                options={memberAffiliationTypeSchema.options.map((value) => ({ value, label: AFFILIATION_LABELS[value] }))}
-              />
+            <AffiliationsField
+              value={values.memberAffiliationTypes}
+              onChange={setAffiliations}
+              error={errors.memberAffiliationTypes}
+              canManage={(type) => canManageRole(currentUser.role, type)}
+              disabled={memberId !== null && loadedMember?.status === 'INACTIVE'}
+              accounts={loadedMember?.accounts ?? []}
+            />
+            {accountsToRevoke.length > 0 && (
+              <div className="sm:col-span-2">
+                <InfoBox tone="warning">
+                Ao salvar, {accountsToRevoke.length === 1 ? 'a conta do vínculo' : 'as contas dos vínculos'}{' '}
+                {affiliationList(accountsToRevoke.map((account) => account.role))} {accountsToRevoke.length === 1 ? 'será desvinculada e bloqueada' : 'serão desvinculadas e bloqueadas'}.
+                </InfoBox>
+              </div>
             )}
             <TextField
               label="CNPJ (opcional)"
@@ -598,6 +662,65 @@ function MemberFormDialog({ memberId, onClose, onDone }: {
         </form>
       )}
     </Dialog>
+  )
+}
+
+/**
+ * Vínculos da pessoa (ADR-035): marque um ou mais. O primeiro da lista é o principal; cada vínculo
+ * pode ter a própria conta de acesso, com e-mail próprio.
+ */
+function AffiliationsField({ value, onChange, error, canManage, disabled, accounts }: {
+  value: MemberAffiliationType[]
+  onChange(next: MemberAffiliationType[]): void
+  error?: string
+  canManage(type: MemberAffiliationType): boolean
+  disabled?: boolean
+  accounts: Member['accounts']
+}) {
+  const toggle = (type: MemberAffiliationType) =>
+    onChange(value.includes(type) ? value.filter((item) => item !== type) : [...value, type])
+  const makePrimary = (type: MemberAffiliationType) => onChange([type, ...value.filter((item) => item !== type)])
+
+  return (
+    <fieldset className="flex flex-col gap-2 sm:col-span-2" aria-invalid={error ? true : undefined}>
+      <legend className="mb-1.5 text-label font-medium text-text-muted">Vínculos</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {memberAffiliationTypeSchema.options.map((type) => {
+          const checked = value.includes(type)
+          const primary = value[0] === type
+          const hasAccount = accounts.some((account) => account.role === type)
+          return (
+            <div
+              key={type}
+              className={`flex items-center gap-3 rounded-control border p-2.5 ${checked ? 'border-action bg-surface-muted' : 'border-border'}`}
+            >
+              <label className="flex flex-1 cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="accent-action"
+                  checked={checked}
+                  disabled={disabled || !canManage(type)}
+                  onChange={() => toggle(type)}
+                />
+                <span className="font-medium">{AFFILIATION_LABELS[type]}</span>
+              </label>
+              {hasAccount && <StatusBadge label="Com conta" tone="success" />}
+              {checked && primary && value.length > 1 && <StatusBadge label="Principal" tone="outline" />}
+              {checked && !primary && !disabled && (
+                <button type="button" className="text-caption text-action underline" onClick={() => makePrimary(type)}>
+                  Tornar principal
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <p className="text-caption text-text-muted">
+        Cada vínculo pode ter a própria conta de acesso, com um e-mail diferente (a senha pode ser a mesma). O e-mail
+        usado no login define com qual vínculo a pessoa entra.
+      </p>
+      {error && <p className="text-caption text-danger">{error}</p>}
+    </fieldset>
   )
 }
 
@@ -637,8 +760,8 @@ function MemberStatusDialog({ member, action, onClose, onDone }: {
         <>
           Confirma {inactivating ? 'a inativação' : 'a reativação'} do cadastro de <strong className="text-text">{member.fullName}</strong>?
           {inactivating
-            ? ' Se houver uma conta vinculada, o acesso também será bloqueado pela API.'
-            : ' Se houver uma conta vinculada, o acesso poderá ser restaurado conforme as regras do sistema.'}
+            ? ' Todas as contas vinculadas (uma por vínculo) também serão bloqueadas.'
+            : ' As contas vinculadas poderão ser restauradas conforme as regras do sistema.'}
         </>
       }
       footer={

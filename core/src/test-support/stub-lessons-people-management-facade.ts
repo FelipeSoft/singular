@@ -12,7 +12,7 @@ export interface ValidateTeacherForAssignmentOutput {
     userId: string | null;
     fullName: string;
     status: 'ACTIVE' | 'INACTIVE';
-    role: 'STUDENT' | 'TEACHER' | 'COORDINATOR' | 'ADMINISTRATIVE_STAFF';
+    roles: ('STUDENT' | 'TEACHER' | 'COORDINATOR' | 'ADMINISTRATIVE_STAFF')[];
   } | null;
 }
 
@@ -34,10 +34,15 @@ export class StubLessonsPeopleManagementFacade
   >();
   private nextFailure: Error | null = null;
 
+  /** Aceita `roles` (multi-vínculo) ou, por compatibilidade com os testes antigos, `role`. */
   seedTeacher(
-    member: NonNullable<ValidateTeacherForAssignmentOutput['member']>,
+    member: Omit<NonNullable<ValidateTeacherForAssignmentOutput['member']>, 'roles'> & {
+      roles?: NonNullable<ValidateTeacherForAssignmentOutput['member']>['roles'];
+      role?: NonNullable<ValidateTeacherForAssignmentOutput['member']>['roles'][number];
+    },
   ): this {
-    this.teachersById.set(member.memberId.toLowerCase(), { ...member });
+    const { role, roles, ...rest } = member;
+    this.teachersById.set(member.memberId.toLowerCase(), { ...rest, roles: roles ?? (role ? [role] : []) });
     return this;
   }
 
@@ -76,8 +81,8 @@ export class StubLessonsPeopleManagementFacade
     return {
       exists: true,
       isActive: member.status === 'ACTIVE',
-      isTeacher: member.role === 'TEACHER',
+      isTeacher: member.roles.includes('TEACHER'),
       member: { ...member },
     };
   }
-}
+}

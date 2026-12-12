@@ -18,7 +18,7 @@ export async function validateEnrollmentSelection(
     case 'UNAVAILABLE':
       throw EnrollmentsDomainError.classroomOrCourseUnavailable(input.classroomGroupId);
     case 'INVALID_SUBJECTS':
-      throw EnrollmentsDomainError.subjectsValidationFailed(selection.reasons);
+      throw EnrollmentsDomainError.subjectsValidationFailed(selection.reasons, selection.issues);
     default:
       throw new Error('Missing failure classification for enrollment selection');
   }

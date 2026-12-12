@@ -1,6 +1,6 @@
 import type { IamMemberContract } from '../../../identity-access-management/facades/iam-contract';
 import type { TransactionContext } from '../../../../shared/transaction-context';
-import type { MemberAffiliationType } from '../domain/member-affiliation-type';
+import { normalizeMemberAffiliationTypes, type MemberAffiliationType } from '../domain/member-affiliation-type';
 import { Member } from '../domain/member';
 import { PeopleManagementDomainError } from '../domain/member-domain-error';
 import type { PeopleQueryFacade } from '../../facades/people-query-facade';
@@ -24,7 +24,8 @@ export interface RegisterMemberInput {
   addressState: string;
   addressZipCode: string;
   addressCountry: string;
-  memberAffiliationType: MemberAffiliationType;
+  /** Vínculos da pessoa (multi-vínculo, 2026-12-12); o primeiro é o principal. */
+  memberAffiliationTypes: MemberAffiliationType[];
   actorUserId: string;
   correlationId: string;
   transaction?: TransactionContext;
@@ -47,7 +48,7 @@ export interface RegisterMemberOutput {
   addressState: string;
   addressZipCode: string;
   addressCountry: string;
-  memberAffiliationType: MemberAffiliationType;
+  memberAffiliationTypes: MemberAffiliationType[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -55,6 +56,9 @@ export interface RegisterMemberOutput {
 export interface RegisterMemberUseCase {
   execute(input: RegisterMemberInput): Promise<RegisterMemberOutput>;
 }
+
+const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((item) => b.includes(item));
 
 export class RegisterMemberService implements RegisterMemberUseCase {
   constructor(
@@ -71,7 +75,7 @@ export class RegisterMemberService implements RegisterMemberUseCase {
     if (replay) {
       if (replay.cpf !== input.cpf.replace(/\D/g, '') ||
           replay.email !== input.email.trim().toLowerCase() ||
-          replay.memberAffiliationType !== input.memberAffiliationType) {
+          !sameSet(replay.memberAffiliationTypes, normalizeMemberAffiliationTypes(input.memberAffiliationTypes) ?? [])) {
         throw PeopleManagementDomainError.idempotencyKeyConflict(input.idempotencyKey);
       }
       return this.output(replay);
@@ -94,19 +98,20 @@ export class RegisterMemberService implements RegisterMemberUseCase {
       addressState: input.addressState,
       addressZipCode: input.addressZipCode,
       addressCountry: input.addressCountry,
-      memberAffiliationType: input.memberAffiliationType,
+      memberAffiliationTypes: input.memberAffiliationTypes,
     });
 
     if (input.userId) {
       const validation = await this.iamFacade.validateUserForMemberLink({
         userId: input.userId,
-        expectedRole: input.memberAffiliationType,
+        // Uma conta por role (2026-12-12): a conta informada no cadastro fica ligada ao vínculo principal.
+        expectedRole: member.primaryAffiliationType,
         correlationId: input.correlationId,
       });
       if (!validation.exists || !validation.isActive || !validation.hasCompatibleRole) {
         throw PeopleManagementDomainError.incompatibleUserRole(
           validation.role ?? 'UNKNOWN',
-          input.memberAffiliationType,
+          member.primaryAffiliationType,
         );
       }
       const alreadyLinked = await this.memberRepository.findByUserId(input.userId);
@@ -151,7 +156,7 @@ export class RegisterMemberService implements RegisterMemberUseCase {
       addressState: props.addressState,
       addressZipCode: props.addressZipCode,
       addressCountry: props.addressCountry,
-      memberAffiliationType: props.memberAffiliationType,
+      memberAffiliationTypes: [...props.memberAffiliationTypes],
       createdAt: props.createdAt,
       updatedAt: props.updatedAt,
     };

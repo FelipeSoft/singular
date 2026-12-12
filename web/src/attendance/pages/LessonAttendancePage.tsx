@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useLocation, useParams } from 'react-router-dom'
 import { getLesson, type Lesson } from '../../api/lessons'
 import { ApiError } from '../../api/client'
 import { Button } from '../../design-system/Button'
@@ -27,6 +27,11 @@ export function LessonAttendancePage() {
   const [error, setError] = useState<ApiError | null>(null)
   const [tab, setTab] = useState<AttendanceTab>('roll-call')
   const [reloadToken, setReloadToken] = useState(0)
+  // Volta para a tela de onde a frequência foi aberta (com filtros e modo), ou para o Cronograma.
+  const from = (useLocation().state as { from?: string } | null)?.from
+  const parent = from?.startsWith('/aulas/planejamento')
+    ? { title: 'Planejamento de Aulas', to: from }
+    : { title: 'Cronograma de Aulas', to: from?.startsWith('/aulas/cronograma') ? from : '/aulas/cronograma' }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -42,7 +47,11 @@ export function LessonAttendancePage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Frequência da aula" trail={lesson ? [formatLessonDate(lesson.scheduledFor)] : undefined} />
+      <PageHeader
+        title={parent.title}
+        titleTo={parent.to}
+        trail={lesson ? ['Frequência da aula', formatLessonDate(lesson.scheduledFor)] : ['Frequência da aula']}
+      />
 
       {loading ? (
         <div className="rounded-card border border-border p-8 text-center text-text-muted">Carregando aula…</div>
@@ -102,7 +111,7 @@ export function LessonAttendancePage() {
               </div>
               <section id="lesson-attendance-panel" role="tabpanel" className="flex flex-col gap-6">
                 {tab === 'roll-call'
-                  ? <AttendanceRollCallPage lessonId={lesson.lessonId} />
+                  ? <AttendanceRollCallPage lessonId={lesson.lessonId} onOpenRecords={() => setTab('records')} />
                   : <AttendanceTrackingPage lessonId={lesson.lessonId} showHeader={false} />}
               </section>
             </>

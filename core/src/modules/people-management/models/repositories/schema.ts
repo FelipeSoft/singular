@@ -1,4 +1,5 @@
-import { foreignKey, index, pgEnum, pgTable, text, timestamp, unique, uuid, varchar } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { check, foreignKey, index, pgEnum, pgTable, text, timestamp, unique, uuid, varchar } from 'drizzle-orm/pg-core';
 import { MemberAffiliationType } from '../domain/member-affiliation-type';
 import { MemberStatus } from '../domain/member-status';
 
@@ -12,7 +13,6 @@ export const members = pgTable(
   'members',
   {
     memberId: uuid('member_id').primaryKey(),
-    userId: uuid('user_id'),
     fullName: varchar('full_name', { length: 150 }).notNull(),
     cpf: varchar('cpf', { length: 11 }).notNull(),
     cnpj: varchar('cnpj', { length: 14 }),
@@ -29,17 +29,38 @@ export const members = pgTable(
     addressZipCode: varchar('address_zip_code', { length: 15 }).notNull(),
     addressCountry: varchar('address_country', { length: 60 }).notNull(),
     status: memberStatusEnum('status').notNull().default('ACTIVE'),
-    memberAffiliationType: memberAffiliationTypeEnum('member_affiliation_type').notNull(),
+    // Multi-vínculo (2026-12-12): substitui `member_affiliation_type`. Sem repetição; o 1º é o principal.
+    memberAffiliationTypes: memberAffiliationTypeEnum('member_affiliation_types').array().notNull(),
     idempotencyKey: uuid('idempotency_key'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (t) => [
-    unique('uq_members_user_id').on(t.userId),
     unique('uq_members_cpf').on(t.cpf),
     unique('uq_members_email').on(t.email),
     unique('uq_members_idempotency_key').on(t.idempotencyKey),
-    index('idx_members_affiliation_status').on(t.memberAffiliationType, t.status),
+    index('idx_members_affiliation_types').using('gin', t.memberAffiliationTypes),
+    index('idx_members_status').on(t.status),
+    check('ck_members_affiliation_types_not_empty', sql`cardinality(${t.memberAffiliationTypes}) > 0`),
+  ],
+);
+
+/**
+ * Uma conta por role (2026-12-12): contas de acesso (IAM) ligadas à pessoa, no máximo uma por vínculo.
+ * Substitui a antiga coluna `members.user_id`. `user_id` é referência lógica ao IAM (sem FK cruzada).
+ */
+export const memberAccounts = pgTable(
+  'member_accounts',
+  {
+    memberId: uuid('member_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    role: memberAffiliationTypeEnum('role').notNull(),
+    linkedAt: timestamp('linked_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: 'fk_member_accounts_member_id', columns: [t.memberId], foreignColumns: [members.memberId] }).onDelete('restrict'),
+    unique('uq_member_accounts_user_id').on(t.userId),
+    unique('uq_member_accounts_member_role').on(t.memberId, t.role),
   ],
 );
 
@@ -67,9 +88,11 @@ export const memberAuditEvents = pgTable(
 export const PEOPLE_CONSTRAINTS = {
   membersCpf: 'uq_members_cpf',
   membersEmail: 'uq_members_email',
-  membersUserId: 'uq_members_user_id',
+  accountsUserId: 'uq_member_accounts_user_id',
+  accountsMemberRole: 'uq_member_accounts_member_role',
   membersIdempotencyKey: 'uq_members_idempotency_key',
   auditIdempotencyKey: 'uq_member_audit_events_idempotency_key',
 } as const;
 
 export type MemberRow = typeof members.$inferSelect;
+export type MemberAccountRow = typeof memberAccounts.$inferSelect;

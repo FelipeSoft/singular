@@ -2,6 +2,7 @@ import { paginationQueryProperties } from '../../../shared/http/pagination';
 
 const UUID_PATTERN = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength }) as const;
+const AFFILIATION_TYPES = { type: 'array', minItems: 1, maxItems: 4, uniqueItems: true, items: { type: 'string', enum: ['STUDENT', 'TEACHER', 'COORDINATOR', 'ADMINISTRATIVE_STAFF'] } } as const;
 const nullableText = (maxLength: number) => ({ anyOf: [{ type: 'string', maxLength }, { type: 'null' }] }) as const;
 
 export const memberIdParams = {
@@ -15,7 +16,7 @@ export const createMemberSchema = {
     type: 'object',
     required: ['fullName', 'cpf', 'phoneCountryCode', 'phoneAreaCode', 'phoneNumber', 'email',
       'addressStreet', 'addressNumber', 'addressNeighborhood', 'addressCity', 'addressState',
-      'addressZipCode', 'addressCountry', 'memberAffiliationType'],
+      'addressZipCode', 'addressCountry', 'memberAffiliationTypes'],
     additionalProperties: false,
     properties: {
       userId: nullableText(36),
@@ -34,8 +35,20 @@ export const createMemberSchema = {
       addressState: text(50),
       addressZipCode: text(15),
       addressCountry: text(60),
-      memberAffiliationType: { type: 'string', enum: ['STUDENT', 'TEACHER', 'COORDINATOR', 'ADMINISTRATIVE_STAFF'] },
+      // Multi-vínculo (2026-12-12): o primeiro é o vínculo principal.
+      memberAffiliationTypes: AFFILIATION_TYPES,
     },
+  },
+} as const;
+
+/** Multi-vínculo (2026-12-12): substitui a lista de vínculos da pessoa. */
+export const changeAffiliationsSchema = {
+  params: memberIdParams,
+  body: {
+    type: 'object',
+    required: ['memberAffiliationTypes'],
+    additionalProperties: false,
+    properties: { memberAffiliationTypes: AFFILIATION_TYPES },
   },
 } as const;
 
@@ -99,6 +112,8 @@ export const listLinkableUsersSchema = {
     properties: {
       ...paginationQueryProperties,
       search: { type: 'string', minLength: 2, maxLength: 255 },
+      // Uma conta por role (2026-12-12): vínculo para o qual se procura conta.
+      role: { type: 'string', enum: ['STUDENT', 'TEACHER', 'COORDINATOR', 'ADMINISTRATIVE_STAFF'] },
     },
   },
 } as const;

@@ -25,11 +25,15 @@ export function requireStudentActor(input: EnrollmentLockActorInput): string {
   return input.actorMemberId;
 }
 
-export function requireDecisionActor(input: EnrollmentLockActorInput): string {
-  if ((input.actorRole !== 'COORDINATOR' && input.actorRole !== 'ADMINISTRATIVE_STAFF') || input.actorMemberId === null) {
+/**
+ * Secretaria ou coordenação decidem o pedido. Conta sem `Member` vinculado (ex.: coordenador root)
+ * também decide: `decidedById` fica `null` e a auditoria registra o usuário, como no trancamento direto.
+ */
+export function requireDecisionActor(input: EnrollmentLockActorInput): { decidedById: string | null; actorId: string } {
+  if (input.actorRole !== 'COORDINATOR' && input.actorRole !== 'ADMINISTRATIVE_STAFF') {
     throw HttpProblemError.forbidden('You do not have permission to decide lock requests.');
   }
-  return input.actorMemberId;
+  return { decidedById: input.actorMemberId, actorId: input.actorMemberId ?? input.actorUserId };
 }
 
 export function ensureOwner(enrollment: Enrollment, memberId: string): void {

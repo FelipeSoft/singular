@@ -1,6 +1,7 @@
 import type { IamMemberContract, UserRole } from '../../../identity-access-management/facades/iam-contract';
 import type { TransactionContext } from '../../../../shared/transaction-context';
 import { PeopleManagementDomainError } from '../domain/member-domain-error';
+import { accountOperationKey } from './account-operation-key';
 import { MemberAuditEventType, type MemberRepository } from '../repositories/member-repository';
 
 export interface ReactivateMemberInput {
@@ -33,12 +34,12 @@ export class ReactivateMemberService implements ReactivateMemberUseCase {
     member.reactivate();
 
     const repository = input.transaction ? this.memberRepository.withTransaction(input.transaction) : this.memberRepository;
-    if (member.userId) {
+    for (const [index, account] of member.accounts.entries()) {
       await this.iamFacade.restoreUserAccessForMember({
-        userId: member.userId,
+        userId: account.userId,
         actorUserId: input.actorUserId,
         actorRole: input.actorRole,
-        idempotencyKey: input.idempotencyKey,
+        idempotencyKey: accountOperationKey(input.idempotencyKey, account.userId, index),
         correlationId: input.correlationId,
         ...(input.transaction && { transaction: input.transaction }),
       });

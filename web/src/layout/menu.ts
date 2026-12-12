@@ -1,4 +1,4 @@
-import { BookOpen, UserKey, ClipboardCheck, FileBarChart, GraduationCap, House, Inbox, Users, type LucideIcon } from 'lucide-react'
+import { BookOpen, UserKey, ClipboardCheck, GraduationCap, House, Inbox, Users, type LucideIcon } from 'lucide-react'
 import type { Role } from '../api/auth'
 
 /** Menu por perfil (spec 05 §5.2). A mesma tabela alimenta o menu lateral e as rotas. */
@@ -33,8 +33,6 @@ export const MENU_GROUPS: MenuGroup[] = [
     items: [
       { label: 'Cronograma de Aulas', path: '/aulas/cronograma', roles: [S, T, A, C] },
       { label: 'Planejamento de Aulas', path: '/aulas/planejamento', roles: [T, C] },
-      { label: 'Execução de Aulas', path: '/aulas/execucao', roles: [T, C] },
-      { label: 'Materiais Didáticos', path: '/aulas/materiais', roles: [S] },
       { label: 'Estrutura Acadêmica', path: '/estrutura-academica', roles: [T, A, C], matchPrefix: true },
     ],
   },
@@ -62,11 +60,6 @@ export const MENU_GROUPS: MenuGroup[] = [
     label: 'Usuários',
     icon: UserKey,
     items: [{ label: 'Gestão de Usuários', path: '/usuarios', roles: [A, C] }],
-  },
-  {
-    label: 'Relatórios',
-    icon: FileBarChart,
-    items: [{ label: 'Relatórios', path: '/relatorios', roles: [T, A, C] }],
   },
 ]
 

@@ -33,7 +33,10 @@ export type EnrollmentMember = NonNullable<
   ValidateMemberForEnrollmentOutput['member']
 >;
 
-export type SeededMemberInput = EnrollmentMember & {
+export type SeededMemberInput = Omit<EnrollmentMember, 'roles'> & {
+  /** Multi-vínculo: `roles` (lista) ou, por compatibilidade com os testes antigos, `role` (um só). */
+  roles?: EnrollmentMember['roles'];
+  role?: EnrollmentMember['roles'][number];
   email?: string;
   phone?: string | null;
   phoneCountryCode?: string;
@@ -168,7 +171,7 @@ export class StubPeopleManagementFacade
       userId: member.userId,
       fullName: member.fullName,
       status: member.status,
-      role: member.role,
+      roles: member.roles ?? (member.role ? [member.role] : []),
       email,
       phone,
     };
@@ -208,7 +211,7 @@ export class StubPeopleManagementFacade
           userId: found.userId,
           fullName: found.fullName,
           status: found.status,
-          role: found.role,
+          roles: found.roles,
         }
       : null;
   }
@@ -242,14 +245,14 @@ export class StubPeopleManagementFacade
     return {
       exists: Boolean(member),
       isActive: member?.status === 'ACTIVE',
-      hasRequiredRole: member?.role === input.requiredRole,
+      hasRequiredRole: member?.roles.includes(input.requiredRole) ?? false,
       member: member
         ? {
             memberId: member.memberId,
             userId: member.userId,
             fullName: member.fullName,
             status: member.status,
-            role: member.role,
+            roles: member.roles,
           }
         : null,
     };
@@ -272,7 +275,7 @@ export class StubPeopleManagementFacade
     const member = this.membersByUserId.get(input.userId.toLowerCase());
     const id = member?.memberId.toLowerCase();
     const isValid =
-      member?.role === 'STUDENT' &&
+      member?.roles.includes('STUDENT') === true &&
       member.status === 'ACTIVE' &&
       id === input.memberId?.toLowerCase() &&
       id === input.targetStudentId.toLowerCase();
@@ -326,14 +329,14 @@ export class StubPeopleManagementFacade
     return {
       exists: Boolean(member),
       isActive: member?.status === 'ACTIVE',
-      isTeacher: member?.role === 'TEACHER',
+      isTeacher: member?.roles.includes('TEACHER') ?? false,
       member: member
         ? {
             memberId: member.memberId,
             userId: member.userId,
             fullName: member.fullName,
             status: member.status,
-            role: member.role,
+            roles: member.roles,
           }
         : null,
     };

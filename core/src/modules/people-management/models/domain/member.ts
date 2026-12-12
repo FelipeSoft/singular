@@ -1,8 +1,8 @@
 import type { CreateMemberInput } from './create-member-input';
-import { isMemberAffiliationType, type MemberAffiliationType } from './member-affiliation-type';
+import { normalizeMemberAffiliationTypes, type MemberAffiliationType } from './member-affiliation-type';
 import { MemberDeps, resolveMemberDeps } from './member-deps';
 import { PeopleManagementDomainError } from './member-domain-error';
-import type { MemberProps } from './member-props';
+import type { MemberAccount, MemberProps } from './member-props';
 import { MemberStatus } from './member-status';
 
 export interface UpdateMemberDetailsInput {
@@ -70,6 +70,8 @@ export function normalizeEmail(value: string): string {
 function copyProps(props: MemberProps): MemberProps {
   return {
     ...props,
+    memberAffiliationTypes: [...props.memberAffiliationTypes],
+    accounts: props.accounts.map((account) => ({ ...account })),
     createdAt: new Date(props.createdAt.getTime()),
     updatedAt: new Date(props.updatedAt.getTime()),
   };
@@ -100,8 +102,9 @@ export class Member {
 
     const email = typeof input.email === 'string' ? normalizeEmail(input.email) : '';
     if (!EMAIL.test(email)) violations.push({ field: 'email', message: 'Invalid email format' });
-    if (!isMemberAffiliationType(input.memberAffiliationType)) {
-      violations.push({ field: 'memberAffiliationType', message: 'Invalid member affiliation type' });
+    const affiliationTypes = normalizeMemberAffiliationTypes(input.memberAffiliationTypes);
+    if (!affiliationTypes) {
+      violations.push({ field: 'memberAffiliationTypes', message: 'Invalid member affiliation types' });
     }
 
     const requiredStrings: Array<[keyof CreateMemberInput, string]> = [
@@ -128,7 +131,7 @@ export class Member {
     const now = resolved.now();
     return new Member({
       memberId: resolved.generateId(),
-      userId: input.userId,
+      accounts: input.userId && affiliationTypes ? [{ userId: input.userId, role: affiliationTypes[0] as MemberAffiliationType }] : [],
       fullName,
       cpf,
       cnpj,
@@ -145,7 +148,7 @@ export class Member {
       addressZipCode: input.addressZipCode.trim(),
       addressCountry: input.addressCountry.trim(),
       status: MemberStatus.ACTIVE,
-      memberAffiliationType: input.memberAffiliationType,
+      memberAffiliationTypes: affiliationTypes as MemberAffiliationType[],
       createdAt: now,
       updatedAt: new Date(now.getTime()),
     }, resolved);
@@ -155,15 +158,25 @@ export class Member {
     return new Member(copyProps(props), resolveMemberDeps(deps));
   }
 
-  linkUser(userId: string): void {
-    if (this.props.userId !== null) throw PeopleManagementDomainError.userAlreadyLinked(this.props.memberId, userId);
-    this.props.userId = userId;
+  /**
+   * Liga uma conta à pessoa para o vínculo `role` (uma conta por role, 2026-12-12). O vínculo precisa
+   * existir na pessoa, e não pode haver outra conta para ele nem a mesma conta já ligada.
+   */
+  linkUser(userId: string, role: MemberAffiliationType): void {
+    if (!this.props.memberAffiliationTypes.includes(role)) {
+      throw PeopleManagementDomainError.incompatibleUserRole(role, this.props.memberAffiliationTypes.join(','));
+    }
+    if (this.props.accounts.some((account) => account.role === role || account.userId === userId)) {
+      throw PeopleManagementDomainError.userAlreadyLinked(this.props.memberId, userId);
+    }
+    this.props.accounts.push({ userId, role });
     this.props.updatedAt = this.deps.now();
   }
 
   updateDetails(input: UpdateMemberDetailsInput): void {
     if (Object.prototype.hasOwnProperty.call(input, 'cpf') ||
-        Object.prototype.hasOwnProperty.call(input, 'memberAffiliationType')) {
+        Object.prototype.hasOwnProperty.call(input, 'memberAffiliationType') ||
+        Object.prototype.hasOwnProperty.call(input, 'memberAffiliationTypes')) {
       throw PeopleManagementDomainError.cpfImmutable();
     }
 
@@ -217,6 +230,41 @@ export class Member {
     this.props.updatedAt = this.deps.now();
   }
 
+  /**
+   * Multi-vínculo (2026-12-12): substitui os vínculos da pessoa. Pelo menos um; pessoa inativa não muda.
+   * Devolve `changed: false` (sem tocar em `updatedAt`) quando a lista é a mesma, na mesma ordem; contas de vínculos retirados saem em `unlinkedAccounts`.
+   */
+  replaceAffiliationTypes(next: readonly MemberAffiliationType[]): { changed: boolean; unlinkedAccounts: MemberAccount[] } {
+    const types = normalizeMemberAffiliationTypes(next);
+    if (!types) {
+      throw PeopleManagementDomainError.validation([
+        { field: 'memberAffiliationTypes', message: 'At least one valid affiliation type is required' },
+      ]);
+    }
+    if (this.props.status !== MemberStatus.ACTIVE) {
+      throw PeopleManagementDomainError.invalidAffiliationChange('Inactive members cannot have their affiliations changed.');
+    }
+    const current = this.props.memberAffiliationTypes;
+    const same = types.length === current.length && types.every((type, i) => type === current[i]);
+    if (same) return { changed: false, unlinkedAccounts: [] };
+    // Vínculo retirado leva junto a conta ligada a ele (o service revoga o acesso dela no IAM).
+    const unlinkedAccounts = this.props.accounts.filter((account) => !types.includes(account.role));
+    this.props.accounts = this.props.accounts.filter((account) => types.includes(account.role));
+    this.props.memberAffiliationTypes = types;
+    this.props.updatedAt = this.deps.now();
+    return { changed: true, unlinkedAccounts: unlinkedAccounts.map((account) => ({ ...account })) };
+  }
+
+  /** Conta ligada ao vínculo informado, se houver. */
+  accountFor(role: MemberAffiliationType): MemberAccount | null {
+    const found = this.props.accounts.find((account) => account.role === role);
+    return found ? { ...found } : null;
+  }
+
+  hasAffiliation(type: MemberAffiliationType): boolean {
+    return this.props.memberAffiliationTypes.includes(type);
+  }
+
   inactivate(): void {
     if (this.props.status === MemberStatus.INACTIVE) {
       throw PeopleManagementDomainError.invalidStatusTransition(this.props.status, MemberStatus.INACTIVE);
@@ -235,7 +283,7 @@ export class Member {
 
   toSnapshot(): MemberProps { return copyProps(this.props); }
   get memberId(): string { return this.props.memberId; }
-  get userId(): string | null { return this.props.userId; }
+  get accounts(): MemberAccount[] { return this.props.accounts.map((account) => ({ ...account })); }
   get cpf(): string { return this.props.cpf; }
   get cnpj(): string | null { return this.props.cnpj; }
   get fullName(): string { return this.props.fullName; }
@@ -244,7 +292,8 @@ export class Member {
   get phoneAreaCode(): string { return this.props.phoneAreaCode; }
   get phoneNumber(): string { return this.props.phoneNumber; }
   get status(): MemberStatus { return this.props.status; }
-  get memberAffiliationType(): MemberAffiliationType { return this.props.memberAffiliationType; }
+  get memberAffiliationTypes(): MemberAffiliationType[] { return [...this.props.memberAffiliationTypes]; }
+  get primaryAffiliationType(): MemberAffiliationType { return this.props.memberAffiliationTypes[0] as MemberAffiliationType; }
   get createdAt(): Date { return new Date(this.props.createdAt.getTime()); }
   get updatedAt(): Date { return new Date(this.props.updatedAt.getTime()); }
 }

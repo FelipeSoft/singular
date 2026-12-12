@@ -2,9 +2,14 @@ import type { PaginatedResponse } from '../../../shared/http/pagination';
 import type { MemberProps } from '../models/domain/member-props';
 import type { ListMembersOutput } from '../models/services';
 
+export interface MemberAccountResponse { userId: string; role: string }
+
 export interface MemberResponse {
   memberId: string;
+  /** Conta do vínculo principal (compatibilidade); todas as contas estão em `accounts`. */
   userId: string | null;
+  /** Uma conta por role (2026-12-12). */
+  accounts: MemberAccountResponse[];
   fullName: string;
   cpf: string;
   cnpj: string | null;
@@ -20,7 +25,7 @@ export interface MemberResponse {
   addressState: string;
   addressZipCode: string;
   addressCountry: string;
-  memberAffiliationType: string;
+  memberAffiliationTypes: string[];
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -29,7 +34,8 @@ export interface MemberResponse {
 export function toMemberResponse(props: MemberProps): MemberResponse {
   return {
     memberId: props.memberId,
-    userId: props.userId,
+    userId: props.accounts.find((account) => account.role === props.memberAffiliationTypes[0])?.userId ?? null,
+    accounts: props.accounts.map((account) => ({ ...account })),
     fullName: props.fullName,
     cpf: props.cpf,
     cnpj: props.cnpj,
@@ -45,7 +51,7 @@ export function toMemberResponse(props: MemberProps): MemberResponse {
     addressState: props.addressState,
     addressZipCode: props.addressZipCode,
     addressCountry: props.addressCountry,
-    memberAffiliationType: props.memberAffiliationType,
+    memberAffiliationTypes: [...props.memberAffiliationTypes],
     status: props.status,
     createdAt: props.createdAt.toISOString(),
     updatedAt: props.updatedAt.toISOString(),
@@ -55,6 +61,7 @@ export function toMemberResponse(props: MemberProps): MemberResponse {
 export function toMemberListResponse(output: ListMembersOutput): PaginatedResponse<{
   memberId: string;
   userId: string | null;
+  accounts: MemberAccountResponse[];
   fullName: string;
   cpf: string;
   cnpj: string | null;
@@ -64,7 +71,7 @@ export function toMemberListResponse(output: ListMembersOutput): PaginatedRespon
   email: string;
   addressCity: string;
   addressState: string;
-  memberAffiliationType: string;
+  memberAffiliationTypes: string[];
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -72,7 +79,8 @@ export function toMemberListResponse(output: ListMembersOutput): PaginatedRespon
   return {
     data: output.items.map((item) => ({
       memberId: item.memberId,
-      userId: item.userId,
+      userId: item.accounts.find((account) => account.role === item.memberAffiliationTypes[0])?.userId ?? null,
+      accounts: item.accounts.map((account) => ({ ...account })),
       fullName: item.fullName,
       cpf: item.cpf,
       cnpj: item.cnpj,
@@ -82,7 +90,7 @@ export function toMemberListResponse(output: ListMembersOutput): PaginatedRespon
       email: item.email,
       addressCity: item.addressCity,
       addressState: item.addressState,
-      memberAffiliationType: item.memberAffiliationType,
+      memberAffiliationTypes: [...item.memberAffiliationTypes],
       status: item.status,
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),

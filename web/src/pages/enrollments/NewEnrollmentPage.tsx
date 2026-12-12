@@ -21,6 +21,29 @@ function toApiError(error: unknown): ApiError {
     : new ApiError({ status: 0, code: 'UNEXPECTED_ERROR', message: 'Não foi possível carregar as opções de matrícula.' })
 }
 
+/**
+ * Traduz as entradas de `validation` do 422 ENROLLMENT_SUBJECTS_VALIDATION_FAILED
+ * (`subjectIds.<id>.prerequisites.<id>`, `subjectIds.<id>.scheduleSlot`, ...) em frases
+ * que apontam a disciplina e o motivo.
+ */
+function describeSelectionIssues(error: ApiError, nameOf: (subjectId: string) => string): string[] {
+  const messages = error.validation.map(({ field }) => {
+    const parts = field.split('.')
+    if (parts[0] === 'subjectIds' && parts[1]) {
+      const subject = nameOf(parts[1])
+      if (parts[2] === 'prerequisites' && parts[3]) {
+        return `${subject}: o aluno ainda não concluiu o pré-requisito ${nameOf(parts[3])}.`
+      }
+      if (parts[2] === 'scheduleSlot') return `${subject}: o horário coincide com outra disciplina escolhida.`
+      if (parts[2] === 'offering') return `${subject}: a disciplina não é ofertada nesta turma.`
+    }
+    if (field === 'courseId.status') return 'O curso desta turma está inativo.'
+    if (field === 'classroomGroupId.courseId') return 'A turma não pertence ao curso informado.'
+    return null
+  })
+  return [...new Set(messages.filter((message): message is string => message !== null))]
+}
+
 function classroomLabel(group: ClassroomGroup, course: Course | undefined): string {
   return `${course?.name ?? 'Curso não localizado'} · ${group.academicTerm} · Turma ${group.sortKey} · ${group.availableSeats} vagas`
 }
@@ -76,6 +99,10 @@ export function NewEnrollmentPage() {
       subject: selectedCourse?.subjects.find((subject) => subject.subjectId === offering.subjectId),
     })) ?? []
   const optionsLoading = formData === null && loadError === null
+  const subjectName = (subjectId: string) =>
+    selectedCourse?.subjects.find((subject) => subject.subjectId === subjectId)?.name ?? 'Disciplina não localizada'
+  const selectionIssues =
+    submitError?.code === 'ENROLLMENT_SUBJECTS_VALIDATION_FAILED' ? describeSelectionIssues(submitError, subjectName) : []
 
   const retryLoad = () => {
     setLoadError(null)
@@ -141,7 +168,7 @@ export function NewEnrollmentPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Matrículas" trail={['Matricular Aluno']} />
+      <PageHeader title="Matrículas" titleTo="/matriculas" trail={['Matricular Aluno']} />
       <InfoBox title="Como funciona">
         A matrícula será criada como pendente. Depois de revisar o registro, a secretaria ou a coordenação poderá ativá-la na lista.
       </InfoBox>
@@ -195,6 +222,11 @@ export function NewEnrollmentPage() {
                           {offering.subject?.name ?? 'Disciplina não localizada'}
                         </span>
                         <span className="block text-caption text-text-muted">{offering.scheduleSlot}</span>
+                        {offering.subject && offering.subject.prerequisiteSubjectIds.length > 0 && (
+                          <span className="block text-caption text-text-muted">
+                            Pré-requisito: {offering.subject.prerequisiteSubjectIds.map(subjectName).join(', ')}
+                          </span>
+                        )}
                       </span>
                     </label>
                   ))}
@@ -216,7 +248,13 @@ export function NewEnrollmentPage() {
             <ErrorState
               message={submitError.message}
               correlationId={submitError.retryable ? submitError.correlationId : null}
-            />
+            >
+              {selectionIssues.length > 0 && (
+                <ul className="list-disc pl-5 text-left">
+                  {selectionIssues.map((issue) => <li key={issue}>{issue}</li>)}
+                </ul>
+              )}
+            </ErrorState>
           )}
 
           <div className="flex flex-wrap justify-end gap-3 border-t border-border pt-5">

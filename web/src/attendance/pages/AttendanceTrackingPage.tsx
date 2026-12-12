@@ -108,7 +108,7 @@ export function AttendanceTrackingPage({
           setLoadError(err instanceof ApiError ? err : new ApiError({ status: 0, code: 'UNEXPECTED_ERROR' }))
         }
       } finally {
-        setLoading(false)
+        if (!signal?.aborted) setLoading(false)
       }
     },
     [isStudent, lessonId, ownMemberId],
@@ -352,4 +352,4 @@ export function AttendanceTrackingPage({
       </Dialog>
     </div>
   )
-}
+}

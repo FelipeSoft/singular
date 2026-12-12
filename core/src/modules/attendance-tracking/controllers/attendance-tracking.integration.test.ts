@@ -20,6 +20,7 @@ import {
 } from '../models/repositories/schema.js';
 import {
   ApproveAbsenceJustificationService,
+  GetAbsenceJustificationFileService,
   FileUploadConsumerContract,
   GetStudentAttendanceSummaryService,
   ListAbsenceJustificationsService,
@@ -177,6 +178,30 @@ describe('Attendance Tracking HTTP Integration (IT-ATT-01 & Endpoints 1..7)', ()
           attendanceQueryFacade: queryFacade,
           lessonsFacade: stubLessons,
           fileUploadFacade: stubFileUpload,
+        }),
+        getAbsenceJustificationFileService: new GetAbsenceJustificationFileService({
+          absenceJustificationRepository: justificationRepository,
+          attendanceRepository,
+          fileLookup: {
+            async findAttachedFiles({ fileIds }) {
+              return {
+                files: fileIds
+                  .filter((id) => consumedFileIds.has(id))
+                  .map((fileId) => ({
+                    fileId,
+                    objectKey: `files/${fileId}`,
+                    originalFileName: 'atestado.pdf',
+                    contentType: 'application/pdf',
+                    sizeBytes: 1024,
+                  })),
+              };
+            },
+          },
+          objectStorage: {
+            async createDownloadUrl({ objectKey }) {
+              return { url: `https://storage.local/${objectKey}`, expiresAt: new Date(Date.now() + 300_000) };
+            },
+          },
         }),
         approveAbsenceJustificationService: new ApproveAbsenceJustificationService({
           attendanceRepository,
@@ -371,6 +396,38 @@ describe('Attendance Tracking HTTP Integration (IT-ATT-01 & Endpoints 1..7)', ()
     expect(createdJust.status).toBe('PENDING');
     expect(consumedFileIds.has(VALID_FILE_ID)).toBe(true);
 
+    // 4b. Comprovante: secretaria e o próprio aluno abrem; outro aluno e professor não
+    const fileUrl = `/api/v1/absence-justifications/${createdJust.absenceJustificationId}/file`;
+    const staffFile = await app.inject({
+      method: 'GET',
+      url: fileUrl,
+      headers: authHeaders({ userId: STAFF_USER_ID, memberId: STAFF_MEMBER_ID, role: 'ADMINISTRATIVE_STAFF' }),
+    });
+    expect(staffFile.statusCode).toBe(200);
+    expect(staffFile.json()).toMatchObject({
+      fileId: VALID_FILE_ID,
+      originalFileName: 'atestado.pdf',
+      url: `https://storage.local/files/${VALID_FILE_ID}`,
+    });
+    const ownFile = await app.inject({
+      method: 'GET',
+      url: fileUrl,
+      headers: authHeaders({ userId: STUDENT_1_USER_ID, memberId: STUDENT_1_MEMBER_ID, role: 'STUDENT' }),
+    });
+    expect(ownFile.statusCode).toBe(200);
+    const otherStudentFile = await app.inject({
+      method: 'GET',
+      url: fileUrl,
+      headers: authHeaders({ userId: STUDENT_2_USER_ID, memberId: STUDENT_2_MEMBER_ID, role: 'STUDENT' }),
+    });
+    expect(otherStudentFile.statusCode).toBe(403);
+    const teacherFile = await app.inject({
+      method: 'GET',
+      url: fileUrl,
+      headers: authHeaders({ userId: TEACHER_USER_ID, memberId: TEACHER_MEMBER_ID, role: 'TEACHER' }),
+    });
+    expect(teacherFile.statusCode).toBe(403);
+
     // 5. Tentativa de retificar frequência com justificativa PENDING -> 409
     const blockedRectify = await app.inject({
       method: 'PATCH',
@@ -467,4 +524,4 @@ describe('Attendance Tracking HTTP Integration (IT-ATT-01 & Endpoints 1..7)', ()
     expect(afterApprovalSummary.json().summary.attendancePercentage).toBe(100);
     expect(afterApprovalSummary.json().summary.lowAttendanceRisk).toBe(false);
   });
-});
+});

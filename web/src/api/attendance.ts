@@ -157,3 +157,17 @@ export async function rejectAbsenceJustification(
 ): Promise<void> {
   await http.patch(`/absence-justifications/${absenceJustificationId}/reject`, input, withIdempotency(idempotencyKey))
 }
+const justificationFileSchema = z.object({
+  fileId: z.string(),
+  originalFileName: z.string(),
+  contentType: z.string(),
+  sizeBytes: z.number(),
+  url: z.string().url(),
+  expiresAt: z.string(),
+})
+
+/** `GET /api/v1/absence-justifications/:absenceJustificationId/file`: URL assinada do comprovante (5 min). */
+export async function getAbsenceJustificationFile(absenceJustificationId: string, signal?: AbortSignal) {
+  const { data } = await http.get(`/absence-justifications/${absenceJustificationId}/file`, { signal })
+  return parseResponse(justificationFileSchema, data)
+}

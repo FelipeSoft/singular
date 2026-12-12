@@ -11,7 +11,8 @@ export interface MemberSummary {
   userId: string | null;
   fullName: string;
   status: MemberStatus;
-  role: MemberAffiliationType;
+  /** Vínculos da pessoa (multi-vínculo, 2026-12-12). */
+  roles: MemberAffiliationType[];
 }
 
 export interface ValidateTeacherForAssignmentInput {
@@ -30,4 +31,4 @@ export interface PeopleManagementTeacherValidation {
   validateTeacherForAssignment(
     input: ValidateTeacherForAssignmentInput,
   ): Promise<ValidateTeacherForAssignmentOutput>;
-}
+}

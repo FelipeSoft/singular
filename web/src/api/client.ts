@@ -25,14 +25,24 @@ export class ApiError extends Error {
   readonly code: string
   readonly correlationId: string | null
   readonly validation: FieldViolation[]
+  /** Campos extras do corpo do erro (ex.: `newUpload` no `410 FILE_UPLOAD_EXPIRED`). */
+  readonly extensions: Record<string, unknown>
 
-  constructor(params: { status: number; code: string; correlationId?: string | null; validation?: FieldViolation[]; message?: string }) {
+  constructor(params: {
+    status: number
+    code: string
+    correlationId?: string | null
+    validation?: FieldViolation[]
+    message?: string
+    extensions?: Record<string, unknown>
+  }) {
     super(params.message ?? messageForCode(params.code, params.status))
     this.name = 'ApiError'
     this.status = params.status
     this.code = params.code
     this.correlationId = params.correlationId ?? null
     this.validation = params.validation ?? []
+    this.extensions = params.extensions ?? {}
   }
 
   /** 5xx e falha de rede: a tela oferece "Tentar de novo" com a mesma chave de idempotência. */
@@ -58,7 +68,9 @@ function toApiError(error: unknown): ApiError {
     const validation = Array.isArray(body.validation)
       ? body.validation.filter((v): v is FieldViolation => typeof v?.field === 'string' && typeof v?.message === 'string')
       : []
-    return new ApiError({ status, code, correlationId, validation })
+    const reserved = new Set(['code', 'correlationId', 'validation', 'title', 'details', 'status'])
+    const extensions = Object.fromEntries(Object.entries(body as Record<string, unknown>).filter(([key]) => !reserved.has(key)))
+    return new ApiError({ status, code, correlationId, validation, extensions })
   }
   return new ApiError({ status: 0, code: 'UNEXPECTED_ERROR', message: 'Ocorreu um erro inesperado.' })
 }
@@ -69,7 +81,27 @@ export function onUnauthorized(handler: (() => void) | null): void {
   unauthorizedHandler = handler
 }
 
+/** Erro com `name === 'AbortError'`, o mesmo que `fetch` usa ao abortar. */
+export class RequestAbortedError extends Error {
+  constructor() {
+    super('Requisição cancelada.')
+    this.name = 'AbortError'
+  }
+}
+
+/**
+ * Requisição cancelada pelo `AbortController` (troca de filtro, desmontagem, StrictMode em dev) não é
+ * falha de rede: vira um `AbortError` para as telas ignorarem, em vez de "Não foi possível falar com o servidor".
+ */
+export function isAbortError(error: unknown): boolean {
+  return (
+    axios.isCancel(error) ||
+    (error instanceof Error && (error.name === 'AbortError' || error.name === 'CanceledError'))
+  )
+}
+
 http.interceptors.response.use(undefined, (error: unknown) => {
+  if (isAbortError(error)) return Promise.reject(new RequestAbortedError())
   const apiError = toApiError(error)
   if (apiError.status === 401 && apiError.code === 'UNAUTHORIZED') unauthorizedHandler?.()
   return Promise.reject(apiError)

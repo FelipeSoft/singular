@@ -11,6 +11,8 @@ export interface ListLinkableUsersInput {
   search: string;
   page: number;
   limit: number;
+  /** Vínculo para o qual se procura conta (uma conta por role). Padrão: o 1º vínculo ainda sem conta. */
+  role?: MemberAffiliationType;
   actorRole: MemberAffiliationType;
   correlationId: string;
 }
@@ -33,15 +35,19 @@ export class ListLinkableUsersService implements ListLinkableUsersUseCase {
     if (snapshot.status !== 'ACTIVE') {
       throw PeopleManagementDomainError.forbidden('Inactive members cannot be linked to user accounts.');
     }
-    if (snapshot.userId !== null) {
-      throw PeopleManagementDomainError.userAlreadyLinked(snapshot.memberId, snapshot.userId);
+    const role = input.role ?? snapshot.memberAffiliationTypes.find((type) => !member.accountFor(type));
+    if (!role) throw PeopleManagementDomainError.userAlreadyLinked(snapshot.memberId, '');
+    if (!member.hasAffiliation(role)) {
+      throw PeopleManagementDomainError.incompatibleUserRole(role, snapshot.memberAffiliationTypes.join(','));
     }
-    if (input.actorRole === 'ADMINISTRATIVE_STAFF' && snapshot.memberAffiliationType === 'COORDINATOR') {
+    const existing = member.accountFor(role);
+    if (existing) throw PeopleManagementDomainError.userAlreadyLinked(snapshot.memberId, existing.userId);
+    if (input.actorRole === 'ADMINISTRATIVE_STAFF' && snapshot.memberAffiliationTypes.includes('COORDINATOR')) {
       throw PeopleManagementDomainError.forbidden('Administrative staff cannot manage coordinator accounts.');
     }
 
     return this.iamFacade.listAvailableUsersForMemberLink({
-      expectedRole: snapshot.memberAffiliationType,
+      expectedRole: role,
       search: input.search,
       page: input.page,
       limit: input.limit,

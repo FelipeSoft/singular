@@ -19,6 +19,8 @@ export interface ValidateEnrollmentSelectionOutput {
   classroomVersion: number;
   failure: 'COURSE_NOT_FOUND' | 'CLASSROOM_GROUP_NOT_FOUND' | 'UNAVAILABLE' | 'INVALID_SUBJECTS' | null;
   reasons: string[];
+  /** Mesmos motivos de `reasons`, com o campo afetado (ex.: `subjectIds.<id>.prerequisites.<id>`). */
+  issues?: Array<{ field: string; message: string }>;
 }
 
 export interface GetClassroomSeatStateInput {

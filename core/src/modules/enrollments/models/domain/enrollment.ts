@@ -162,7 +162,7 @@ export class Enrollment {
     this.decideRequest(request, 'CANCELED', actorMemberId, null, 'EnrollmentLockRequestCanceled', request.reason);
   }
 
-  approveLockRequest(decidedById: string, response?: string | null): void {
+  approveLockRequest(decidedById: string | null, response?: string | null): void {
     const request = this.pendingRequest();
     const text = response == null ? null : textBetween(response, 'response');
     const previousStatus = this.status;
@@ -172,7 +172,7 @@ export class Enrollment {
     this.record('EnrollmentLocked', previousStatus, request.reason);
   }
 
-  rejectLockRequest(decidedById: string, response: string): void {
+  rejectLockRequest(decidedById: string | null, response: string): void {
     const request = this.pendingRequest();
     const text = textBetween(response, 'response');
     this.decideRequest(request, 'REJECTED', decidedById, text, 'EnrollmentLockRequestRejected', text);
